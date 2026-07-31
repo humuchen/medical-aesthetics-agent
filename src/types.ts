@@ -23,6 +23,46 @@ export interface CustomModel {
   updatedAt: string;
 }
 
+/**
+ * MCP 服务器类型
+ */
+export type McpServerType = 'stdio' | 'sse' | 'http';
+
+/**
+ * 已配置的 MCP 服务器（从后端返回，敏感字段已脱敏）
+ */
+export interface McpServer {
+  id: string;
+  name: string;
+  description?: string;
+  type: McpServerType;
+  command?: string;
+  args?: string;          // JSON 字符串数组
+  env?: string;           // JSON 对象（脱敏后的）
+  url?: string;
+  headers?: string;       // JSON 对象（脱敏后的）
+  enabled: boolean;
+  source: 'manual' | 'marketplace';
+  createdAt: string;
+  updatedAt: string;
+}
+
+/**
+ * MCP 市场条目
+ */
+export interface McpMarketplaceItem {
+  name: string;
+  description: string;
+  category: string;
+  type: McpServerType;
+  command?: string;
+  args?: string[];
+  envKeys?: string[];     // 需要用户填写的环境变量 key
+  url?: string;
+  headersKeys?: string[];
+  docs?: string;
+}
+
 export interface ToolCall {
   id: string;
   name: string;
@@ -46,6 +86,7 @@ export interface Message {
   model?: string;
   timestamp: Date;
   isStreaming?: boolean;
+  isError?: boolean;  // 标记是否为错误消息
   toolCalls?: ToolCall[];  // 保留用于兼容
   contentBlocks?: ContentBlock[];  // 新增：按顺序排列的内容块
 }

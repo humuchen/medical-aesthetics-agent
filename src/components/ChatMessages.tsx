@@ -8,7 +8,7 @@ import { InlinePermissionCard } from './InlinePermissionCard';
 interface ChatMessagesProps {
   messages: Message[];
   models: Model[];
-  messagesEndRef: React.RefObject<HTMLDivElement>;
+  messagesEndRef: React.RefObject<HTMLDivElement | null>;
   // 内联权限确认相关
   permissionRequest?: PermissionRequest | null;
   onPermissionAllow?: () => void;
@@ -33,23 +33,32 @@ export function ChatMessages({
   };
 
   // 渲染单个内容块
-  const renderContentBlock = (block: ContentBlock, index: number, isStreaming?: boolean, isLast?: boolean) => {
+  const renderContentBlock = (block: ContentBlock, index: number, isStreaming?: boolean, isLast?: boolean, isError?: boolean) => {
     if (block.type === 'text') {
       return (
-        <div 
+        <div
           key={`text-${index}`}
           className="px-4 py-3 leading-relaxed break-words"
-          style={{
-            backgroundColor: 'var(--td-bg-color-component)',
-            color: 'var(--td-text-color-primary)',
-            borderRadius: '16px 16px 16px 4px'
-          }}
+          style={
+            isError
+              ? {
+                  backgroundColor: 'var(--td-error-color-1)',
+                  color: 'var(--td-error-color)',
+                  borderRadius: '16px 16px 16px 4px',
+                  borderLeft: '3px solid var(--td-error-color)',
+                }
+              : {
+                  backgroundColor: 'var(--td-bg-color-component)',
+                  color: 'var(--td-text-color-primary)',
+                  borderRadius: '16px 16px 16px 4px'
+                }
+          }
         >
           <div className="chat-markdown">
             <ChatMarkdown content={block.text} />
           </div>
           {isStreaming && isLast && (
-            <span 
+            <span
               className="animate-cursor-blink ml-0.5"
               style={{ color: 'var(--td-brand-color)' }}
             >
@@ -74,8 +83,8 @@ export function ChatMessages({
   const renderAssistantContent = (message: Message) => {
     // 优先使用 contentBlocks（按顺序排列）
     if (message.contentBlocks && message.contentBlocks.length > 0) {
-      return message.contentBlocks.map((block, index) => 
-        renderContentBlock(block, index, message.isStreaming, index === message.contentBlocks!.length - 1)
+      return message.contentBlocks.map((block, index) =>
+        renderContentBlock(block, index, message.isStreaming, index === message.contentBlocks!.length - 1, message.isError && index === message.contentBlocks!.length - 1)
       );
     }
     
@@ -165,9 +174,9 @@ export function ChatMessages({
             
             {/* 思考中状态（没有任何内容时显示） */}
             {message.role === 'assistant' && message.isStreaming && 
-             !message.content && 
-             (!message.contentBlocks || message.contentBlocks.length === 0) && 
-             (!message.toolCalls || message.toolCalls.length === 0) && (
+            !message.content && 
+            (!message.contentBlocks || message.contentBlocks.length === 0) && 
+            (!message.toolCalls || message.toolCalls.length === 0) && (
               <div 
                 className="flex items-center gap-2 px-3 py-2 rounded-lg"
                 style={{ backgroundColor: 'var(--td-bg-color-component)' }}

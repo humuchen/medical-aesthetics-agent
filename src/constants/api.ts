@@ -13,6 +13,10 @@ export const API_PATHS = {
   models: '/api/models',
   /** 自定义模型接口 */
   customModels: '/api/custom-models',
+  /** MCP 服务器接口 */
+  mcpServers: '/api/mcp-servers',
+  /** MCP 市场接口 */
+  mcpMarketplace: '/api/mcp-marketplace',
   /** 检查登录状态 */
   checkLogin: '/api/check-login',
   /** 保存环境变量配置 */

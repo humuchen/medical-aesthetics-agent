@@ -306,6 +306,35 @@ export function useChat(options: UseChatOptions) {
                     sessionId: data.sessionId,
                     timestamp: data.timestamp
                   });
+                } else if (data.type === 'error') {
+                  // 后端返回错误，中止加载状态并显示错误信息
+                  const errorMsg = data.message || '发生未知错误';
+                  console.error('[Chat] Stream error:', errorMsg);
+
+                  // 将错误信息追加为文本块
+                  currentTextBlock = '';
+                  contentBlocks.push({ type: 'text', text: errorMsg });
+                  fullContent += (fullContent ? '\n\n' : '') + errorMsg;
+
+                  setSessions(prev => prev.map(s => {
+                    if (s.id === realSessionId) {
+                      return {
+                        ...s,
+                        messages: s.messages.map(m =>
+                          m.id === realAssistantMessageId
+                            ? {
+                                ...m,
+                                content: fullContent,
+                                contentBlocks: [...contentBlocks],
+                                isStreaming: false,
+                                isError: true,
+                              }
+                            : m
+                        )
+                      };
+                    }
+                    return s;
+                  }));
                 }
               } catch {
                 // 忽略解析错误

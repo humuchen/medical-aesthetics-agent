@@ -23,7 +23,7 @@
 - better-sqlite3 (SQLite 数据库)
 
 **前端**
-- React 18 + TypeScript
+- React 19 + TypeScript
 - React Router (路由管理)
 - TDesign React (UI 组件库)
 - Vite (构建工具)
@@ -111,8 +111,8 @@ for await (const msg of stream) {
 ```typescript
 import { unstable_v2_createSession } from "@tencent-ai/agent-sdk";
 
-const session = await unstable_v2_createSession({ 
-  cwd: process.cwd() 
+const session = await unstable_v2_createSession({
+  cwd: process.cwd()
 });
 
 // 获取可用模型
@@ -201,7 +201,7 @@ while (true) {
   for (const line of lines) {
     if (line.startsWith('data: ')) {
       const data = JSON.parse(line.slice(6));
-      
+
       switch (data.type) {
         case 'text':
           // 更新消息内容
@@ -225,7 +225,7 @@ while (true) {
 支持四种权限模式（在 `src/types.ts` 中定义）：
 
 ```typescript
-export type PermissionMode = 
+export type PermissionMode =
   | 'default'              // 每次工具调用都需要确认
   | 'acceptEdits'          // 自动接受编辑类操作
   | 'plan'                 // 计划模式，只读
@@ -240,19 +240,19 @@ const canUseTool: CanUseTool = async (toolName, input, options) => {
   if (permissionMode === 'bypassPermissions') {
     return { behavior: 'allow', updatedInput: input };
   }
-  
+
   // 创建权限请求
   const requestId = uuidv4();
-  
+
   // 发送权限请求到前端
-  res.write(`data: ${JSON.stringify({ 
-    type: "permission_request", 
+  res.write(`data: ${JSON.stringify({
+    type: "permission_request",
     requestId,
     toolName,
     input,
     ...
   })}\n\n`);
-  
+
   // 等待用户响应
   return new Promise((resolve) => {
     pendingPermissions.set(requestId, { resolve, ... });
@@ -308,7 +308,7 @@ const stream = query({
 for await (const msg of stream) {
   if (msg.type === "system" && msg.subtype === "init") {
     const newSdkSessionId = msg.session_id;
-    
+
     // 4. 保存到数据库
     db.updateSession(sessionId, { sdk_session_id: newSdkSessionId });
   }
@@ -417,7 +417,7 @@ app.get("/api/stats", (req, res) => {
       const messages = db.getMessagesBySession(session.id);
       return sum + messages.length;
     }, 0);
-    
+
     res.json({
       totalSessions: sessions.length,
       totalMessages,
@@ -434,7 +434,7 @@ app.get("/api/sessions/:sessionId/export", (req, res) => {
     const { sessionId } = req.params;
     const session = db.getSession(sessionId);
     const messages = db.getMessagesBySession(sessionId);
-    
+
     const exportData = {
       session,
       messages: messages.map(msg => ({
@@ -442,7 +442,7 @@ app.get("/api/sessions/:sessionId/export", (req, res) => {
         tool_calls: msg.tool_calls ? JSON.parse(msg.tool_calls) : null
       }))
     };
-    
+
     res.json(exportData);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -464,7 +464,7 @@ const renderToolInput = (input: Record<string, unknown>) => {
       </div>
     );
   }
-  
+
   if (input.path) {
     return (
       <div className="file-path">
@@ -472,7 +472,7 @@ const renderToolInput = (input: Record<string, unknown>) => {
       </div>
     );
   }
-  
+
   // 默认 JSON 显示
   return <pre>{JSON.stringify(input, null, 2)}</pre>;
 };
@@ -489,11 +489,11 @@ const handleExport = async () => {
   try {
     const response = await fetch(`/api/sessions/${sessionId}/export`);
     const data = await response.json();
-    
+
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json'
     });
-    
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -564,7 +564,7 @@ app.post('/api/upload', upload.single('file'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: '没有上传文件' });
   }
-  
+
   res.json({
     filename: req.file.filename,
     originalName: req.file.originalname,
@@ -580,17 +580,17 @@ app.post('/api/upload', upload.single('file'), (req, res) => {
 const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
   const file = e.target.files?.[0];
   if (!file) return;
-  
+
   const formData = new FormData();
   formData.append('file', file);
-  
+
   const response = await fetch('/api/upload', {
     method: 'POST',
     body: formData
   });
-  
+
   const data = await response.json();
-  
+
   // 在消息中引用文件
   setInputValue(prev => prev + `\n[文件: ${data.originalName}]`);
 };
@@ -613,13 +613,13 @@ import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 const renderMessageContent = (content: string) => {
   // 检测代码块
   const codeBlockRegex = /```(\w+)?\n([\s\S]*?)```/g;
-  
+
   return content.split(codeBlockRegex).map((part, index) => {
     if (index % 3 === 1) {
       // 语言标识
       const language = part || 'text';
       const code = content.split(codeBlockRegex)[index + 1];
-      
+
       return (
         <SyntaxHighlighter
           key={index}
@@ -630,11 +630,11 @@ const renderMessageContent = (content: string) => {
         </SyntaxHighlighter>
       );
     }
-    
+
     if (index % 3 === 0) {
       return <span key={index}>{part}</span>;
     }
-    
+
     return null;
   });
 };
@@ -651,41 +651,41 @@ import { useState, useEffect } from 'react';
 export function useSpeechRecognition() {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
-  
+
   useEffect(() => {
     if (!('webkitSpeechRecognition' in window)) {
       return;
     }
-    
+
     const recognition = new (window as any).webkitSpeechRecognition();
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.lang = 'zh-CN';
-    
+
     recognition.onresult = (event: any) => {
       let finalTranscript = '';
-      
+
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         if (result.isFinal) {
           finalTranscript += result[0].transcript;
         }
       }
-      
+
       if (finalTranscript) {
         setTranscript(prev => prev + finalTranscript);
       }
     };
-    
+
     if (isListening) {
       recognition.start();
     } else {
       recognition.stop();
     }
-    
+
     return () => recognition.stop();
   }, [isListening]);
-  
+
   return {
     isListening,
     transcript,
@@ -734,7 +734,7 @@ const closeTab = useCallback((sessionId: string) => {
   {openTabs.map(tabId => {
     const session = sessions.find(s => s.id === tabId);
     return (
-      <div 
+      <div
         key={tabId}
         className={`tab ${currentSessionId === tabId ? 'active' : ''}`}
         onClick={() => navigate(`/chat/${tabId}`)}
@@ -1003,9 +1003,9 @@ app.post('/api/chat', requireAuth, async (req, res) => {
 ```typescript
 export function searchMessages(query: string): DbMessage[] {
   const stmt = db.prepare(`
-    SELECT * FROM messages 
-    WHERE content LIKE ? 
-    ORDER BY created_at DESC 
+    SELECT * FROM messages
+    WHERE content LIKE ?
+    ORDER BY created_at DESC
     LIMIT 100
   `);
   return stmt.all(`%${query}%`) as DbMessage[];
@@ -1020,7 +1020,7 @@ app.get('/api/search', (req, res) => {
   if (!q || typeof q !== 'string') {
     return res.status(400).json({ error: '缺少查询参数' });
   }
-  
+
   const messages = db.searchMessages(q);
   res.json({ messages });
 });
@@ -1041,7 +1041,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 const MessageContent = ({ content }: { content: string }) => (
-  <ReactMarkdown 
+  <ReactMarkdown
     remarkPlugins={[remarkGfm]}
     components={{
       code: ({ node, inline, className, children, ...props }) => {
@@ -1078,7 +1078,7 @@ const handleKeyDown = (e: React.KeyboardEvent) => {
     e.preventDefault();
     handleSend();
   }
-  
+
   // Esc 清空输入
   if (e.key === 'Escape') {
     setInputValue('');
@@ -1100,10 +1100,10 @@ const handleRegenerate = async (messageId: string) => {
   // 找到该消息及其之前的用户消息
   const messageIndex = messages.findIndex(m => m.id === messageId);
   if (messageIndex < 0) return;
-  
+
   const userMessage = messages[messageIndex - 1];
   if (!userMessage || userMessage.role !== 'user') return;
-  
+
   // 删除该消息
   setSessions(prev => prev.map(s => {
     if (s.id === sessionId) {
@@ -1114,7 +1114,7 @@ const handleRegenerate = async (messageId: string) => {
     }
     return s;
   }));
-  
+
   // 重新发送用户消息
   await sendMessage(userMessage.content);
 };
@@ -1129,14 +1129,14 @@ app.post('/api/sessions/:sessionId/share', (req, res) => {
   const { sessionId } = req.params;
   const session = db.getSession(sessionId);
   const messages = db.getMessagesBySession(sessionId);
-  
+
   if (!session) {
     return res.status(404).json({ error: '会话不存在' });
   }
-  
+
   // 生成分享 token
   const shareToken = uuidv4();
-  
+
   // 保存分享信息到数据库
   db.createShare({
     token: shareToken,
@@ -1144,23 +1144,23 @@ app.post('/api/sessions/:sessionId/share', (req, res) => {
     created_at: new Date().toISOString(),
     expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()  // 7天后过期
   });
-  
-  res.json({ 
-    shareUrl: `${req.protocol}://${req.get('host')}/share/${shareToken}` 
+
+  res.json({
+    shareUrl: `${req.protocol}://${req.get('host')}/share/${shareToken}`
   });
 });
 
 app.get('/api/share/:token', (req, res) => {
   const { token } = req.params;
   const share = db.getShare(token);
-  
+
   if (!share || new Date(share.expires_at) < new Date()) {
     return res.status(404).json({ error: '分享链接不存在或已过期' });
   }
-  
+
   const session = db.getSession(share.session_id);
   const messages = db.getMessagesBySession(share.session_id);
-  
+
   res.json({ session, messages });
 });
 ```
@@ -1408,12 +1408,12 @@ app.get('/api/models', async (req, res) => {
   if (cachedModels.length > 0 && now - cacheTime < CACHE_DURATION) {
     return res.json({ models: cachedModels });
   }
-  
+
   // 获取新数据
   const models = await fetchModels();
   cachedModels = models;
   cacheTime = now;
-  
+
   res.json({ models });
 });
 ```

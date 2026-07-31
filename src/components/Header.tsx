@@ -1,4 +1,5 @@
 import { Button, Tooltip, Tag } from 'tdesign-react';
+import type { MouseEvent } from 'react';
 import { 
   RefreshIcon,
   SunnyIcon,
@@ -19,7 +20,7 @@ interface HeaderProps {
   currentAgent: Agent | undefined;
   models: Model[];
   onToggleSidebar: () => void;
-  onToggleTheme: () => void;
+  onToggleTheme: (e: MouseEvent<HTMLElement>) => void;
   onRefreshModels: () => void;
 }
 

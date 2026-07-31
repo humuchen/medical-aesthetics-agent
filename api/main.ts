@@ -62,6 +62,23 @@ async function initDatabase() {
       updated_at TEXT NOT NULL
     )`);
 
+    // MCP 服务器配置表
+    await db.execute(`CREATE TABLE IF NOT EXISTS mcp_servers (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL UNIQUE,
+      description TEXT,
+      type TEXT NOT NULL CHECK (type IN ('stdio', 'sse', 'http')),
+      command TEXT,
+      args TEXT,
+      env TEXT,
+      url TEXT,
+      headers TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      source TEXT NOT NULL DEFAULT 'manual',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+
     // 迁移：添加 sdk_session_id 列（如果不存在）
     try {
       const tableInfo = await db.execute("PRAGMA table_info(sessions)");
@@ -137,12 +154,31 @@ export interface DbCustomModel {
   updated_at: string;
 }
 
+// MCP 服务器类型
+export type McpServerType = 'stdio' | 'sse' | 'http';
+
+export interface DbMcpServer {
+  id: string;
+  name: string;
+  description: string | null;
+  type: McpServerType;
+  command: string | null;
+  args: string | null;       // JSON 字符串数组
+  env: string | null;        // JSON 对象（含敏感信息）
+  url: string | null;
+  headers: string | null;    // JSON 对象（可能含敏感信息）
+  enabled: number;           // 0 / 1
+  source: string;            // 'manual' | 'marketplace'
+  created_at: string;
+  updated_at: string;
+}
+
 // ============= 会话操作 =============
 
 // 获取所有会话
 export async function getAllSessions(): Promise<DbSession[]> {
   const result = await db.execute('SELECT * FROM sessions ORDER BY updated_at DESC');
-  return result.rows as DbSession[];
+  return result.rows as unknown as DbSession[];
 }
 
 // 获取单个会话
@@ -151,7 +187,7 @@ export async function getSession(id: string): Promise<DbSession | undefined> {
     sql: 'SELECT * FROM sessions WHERE id = ?',
     args: [id],
   });
-  return result.rows[0] as DbSession | undefined;
+  return result.rows[0] as unknown as DbSession | undefined;
 }
 
 // 创建会话
@@ -212,7 +248,7 @@ export async function getMessagesBySession(sessionId: string): Promise<DbMessage
     sql: 'SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC',
     args: [sessionId],
   });
-  return result.rows as DbMessage[];
+  return result.rows as unknown as DbMessage[];
 }
 
 // 创建消息
@@ -283,6 +319,7 @@ export async function clearAllData(): Promise<void> {
   await db.execute('DELETE FROM messages');
   await db.execute('DELETE FROM sessions');
   await db.execute('DELETE FROM custom_models');
+  await db.execute('DELETE FROM mcp_servers');
 }
 
 // 获取数据库统计信息
@@ -290,16 +327,19 @@ export async function getDbStats(): Promise<{
   sessions: number;
   messages: number;
   customModels: number;
+  mcpServers: number;
   dbSizeKB: number;
   tables: string[];
 }> {
   const sessionResult = await db.execute('SELECT COUNT(*) as count FROM sessions');
   const messageResult = await db.execute('SELECT COUNT(*) as count FROM messages');
   const customModelResult = await db.execute('SELECT COUNT(*) as count FROM custom_models');
+  const mcpServerResult = await db.execute('SELECT COUNT(*) as count FROM mcp_servers');
 
   const sessionCount = (sessionResult.rows[0] as any)?.count || 0;
   const messageCount = (messageResult.rows[0] as any)?.count || 0;
   const customModelCount = (customModelResult.rows[0] as any)?.count || 0;
+  const mcpServerCount = (mcpServerResult.rows[0] as any)?.count || 0;
 
   // 获取表列表
   const tablesResult = await db.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name");
@@ -309,6 +349,7 @@ export async function getDbStats(): Promise<{
     sessions: sessionCount,
     messages: messageCount,
     customModels: customModelCount,
+    mcpServers: mcpServerCount,
     dbSizeKB: 0, // 无法在云端获取文件大小
     tables,
   };
@@ -319,7 +360,7 @@ export async function getDbStats(): Promise<{
 // 获取所有自定义模型
 export async function getAllCustomModels(): Promise<DbCustomModel[]> {
   const result = await db.execute('SELECT * FROM custom_models ORDER BY created_at DESC');
-  return result.rows as DbCustomModel[];
+  return result.rows as unknown as DbCustomModel[];
 }
 
 // 获取单个自定义模型
@@ -328,7 +369,7 @@ export async function getCustomModel(id: string): Promise<DbCustomModel | undefi
     sql: 'SELECT * FROM custom_models WHERE id = ?',
     args: [id],
   });
-  return result.rows[0] as DbCustomModel | undefined;
+  return result.rows[0] as unknown as DbCustomModel | undefined;
 }
 
 // 创建自定义模型
@@ -375,6 +416,165 @@ export async function deleteCustomModel(id: string): Promise<boolean> {
   return result.rowsAffected > 0;
 }
 
+// ============= MCP 服务器操作 =============
+
+// 获取所有 MCP 服务器
+export async function getAllMcpServers(): Promise<DbMcpServer[]> {
+  const result = await db.execute('SELECT * FROM mcp_servers ORDER BY created_at DESC');
+  return result.rows as unknown as DbMcpServer[];
+}
+
+// 获取单个 MCP 服务器
+export async function getMcpServer(id: string): Promise<DbMcpServer | undefined> {
+  const result = await db.execute({
+    sql: 'SELECT * FROM mcp_servers WHERE id = ?',
+    args: [id],
+  });
+  return result.rows[0] as unknown as DbMcpServer | undefined;
+}
+
+// 创建 MCP 服务器
+export async function createMcpServer(server: DbMcpServer): Promise<DbMcpServer> {
+  await db.execute({
+    sql: `INSERT INTO mcp_servers (id, name, description, type, command, args, env, url, headers, enabled, source, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      server.id, server.name, server.description, server.type,
+      server.command, server.args, server.env, server.url, server.headers,
+      server.enabled, server.source, server.created_at, server.updated_at
+    ],
+  });
+  return server;
+}
+
+// 更新 MCP 服务器
+export async function updateMcpServer(
+  id: string,
+  updates: Partial<Pick<DbMcpServer, 'name' | 'description' | 'type' | 'command' | 'args' | 'env' | 'url' | 'headers' | 'enabled' | 'source'>>
+): Promise<boolean> {
+  const fields: string[] = [];
+  const values: any[] = [];
+
+  if (updates.name !== undefined) { fields.push('name = ?'); values.push(updates.name); }
+  if (updates.description !== undefined) { fields.push('description = ?'); values.push(updates.description); }
+  if (updates.type !== undefined) { fields.push('type = ?'); values.push(updates.type); }
+  if (updates.command !== undefined) { fields.push('command = ?'); values.push(updates.command); }
+  if (updates.args !== undefined) { fields.push('args = ?'); values.push(updates.args); }
+  if (updates.env !== undefined) { fields.push('env = ?'); values.push(updates.env); }
+  if (updates.url !== undefined) { fields.push('url = ?'); values.push(updates.url); }
+  if (updates.headers !== undefined) { fields.push('headers = ?'); values.push(updates.headers); }
+  if (updates.enabled !== undefined) { fields.push('enabled = ?'); values.push(updates.enabled); }
+  if (updates.source !== undefined) { fields.push('source = ?'); values.push(updates.source); }
+
+  if (fields.length === 0) return false;
+
+  fields.push('updated_at = ?');
+  values.push(new Date().toISOString());
+  values.push(id);
+
+  const result = await db.execute({
+    sql: `UPDATE mcp_servers SET ${fields.join(', ')} WHERE id = ?`,
+    args: values,
+  });
+  return result.rowsAffected > 0;
+}
+
+// 删除 MCP 服务器
+export async function deleteMcpServer(id: string): Promise<boolean> {
+  const result = await db.execute({
+    sql: 'DELETE FROM mcp_servers WHERE id = ?',
+    args: [id],
+  });
+  return result.rowsAffected > 0;
+}
+
+// 将数据库中的 MCP 服务器转换为 SDK 需要的 mcpServers 配置对象
+export async function getEnabledMcpServersConfig(): Promise<Record<string, any>> {
+  const servers = await getAllMcpServers();
+  const config: Record<string, any> = {};
+
+  for (const s of servers) {
+    if (!s.enabled) continue;
+
+    try {
+      if (s.type === 'stdio') {
+        if (!s.command) continue;
+        config[s.name] = {
+          type: 'stdio',
+          command: s.command,
+          ...(s.args ? { args: JSON.parse(s.args) } : {}),
+          ...(s.env ? { env: JSON.parse(s.env) } : {}),
+        };
+      } else if (s.type === 'sse') {
+        if (!s.url) continue;
+        config[s.name] = {
+          type: 'sse',
+          url: s.url,
+          ...(s.headers ? { headers: JSON.parse(s.headers) } : {}),
+        };
+      } else if (s.type === 'http') {
+        if (!s.url) continue;
+        config[s.name] = {
+          type: 'http',
+          url: s.url,
+          ...(s.headers ? { headers: JSON.parse(s.headers) } : {}),
+        };
+      }
+    } catch (e) {
+      console.error(`[MCP] Failed to parse config for "${s.name}":`, e);
+    }
+  }
+
+  return config;
+}
+
+// 对敏感字段脱敏（用于 API 返回）
+function maskSecret(value: string | null): string | null {
+  if (!value) return null;
+  // JSON 字符串：对 value 进行脱敏
+  try {
+    const parsed = JSON.parse(value);
+    if (typeof parsed === 'object' && parsed !== null) {
+      const masked: Record<string, string> = {};
+      for (const [k, v] of Object.entries(parsed)) {
+        if (typeof v === 'string' && v.length > 8) {
+          masked[k] = v.slice(0, 4) + '****' + v.slice(-4);
+        } else {
+          masked[k] = v as string;
+        }
+      }
+      return JSON.stringify(masked);
+    }
+    // 字符串数组不脱敏
+    return value;
+  } catch {
+    // 非 JSON 字符串：直接脱敏
+    if (value.length > 8) {
+      return value.slice(0, 4) + '****' + value.slice(-4);
+    }
+    return value;
+  }
+}
+
+// 对外暴露的脱敏后的 MCP 服务器对象
+export function sanitizeMcpServer(s: DbMcpServer) {
+  return {
+    id: s.id,
+    name: s.name,
+    description: s.description,
+    type: s.type,
+    command: s.command,
+    args: s.args,            // args 不含敏感信息，原样返回
+    env: maskSecret(s.env),
+    url: s.url,
+    headers: maskSecret(s.headers),
+    enabled: Boolean(s.enabled),
+    source: s.source,
+    createdAt: s.created_at,
+    updatedAt: s.updated_at,
+  };
+}
+
 // ============= Express 应用 =============
 
 // 待处理的权限请求
@@ -401,7 +601,7 @@ app.use(express.json());
 // 数据库初始化中间件
 app.use(async (req, res, next) => {
   // 跳过健康检查等不需要数据库的路由
-  if (req.path === '/api/health' || req.path === '/api/check-login' || req.path === '/api/models') {
+  if (req.path === '/api/health' || req.path === '/api/check-login' || req.path === '/api/models' || req.path === '/api/mcp-marketplace') {
     return next();
   }
   try {
@@ -717,6 +917,203 @@ app.delete("/api/custom-models/:id", async (req, res) => {
   } catch (error: any) {
     console.error("[Custom Models] Delete Error:", error);
     res.status(500).json({ error: error?.message || "删除自定义模型失败" });
+  }
+});
+
+// ============= MCP 市场（内置常用 MCP 服务器列表） =============
+
+// 内置的 MCP 市场列表
+const MCP_MARKETPLACE: Array<{
+  name: string;
+  description: string;
+  category: string;
+  type: 'stdio' | 'sse' | 'http';
+  command?: string;
+  args?: string[];
+  envKeys?: string[];   // 需要用户填写的环境变量 key
+  url?: string;
+  headersKeys?: string[];
+  docs?: string;
+}> = [
+  {
+    name: 'filesystem',
+    description: '文件系统访问：读取、写入、搜索本地文件',
+    category: '文件',
+    type: 'stdio',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-filesystem', '/tmp/mcp-workspace'],
+    docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/filesystem',
+  },
+  {
+    name: 'memory',
+    description: '知识图谱记忆：基于文件的知识库存储与检索',
+    category: '记忆',
+    type: 'stdio',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-memory'],
+    docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/memory',
+  },
+  {
+    name: 'github',
+    description: 'GitHub API：仓库、Issue、PR、搜索等',
+    category: '开发',
+    type: 'stdio',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-github'],
+    envKeys: ['GITHUB_PERSONAL_ACCESS_TOKEN'],
+    docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/github',
+  },
+  {
+    name: 'puppeteer',
+    description: '浏览器自动化：截图、点击、表单填写等',
+    category: '浏览器',
+    type: 'stdio',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-puppeteer'],
+    docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/puppeteer',
+  },
+  {
+    name: 'brave-search',
+    description: 'Brave 搜索引擎：网页与本地搜索',
+    category: '搜索',
+    type: 'stdio',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-brave-search'],
+    envKeys: ['BRAVE_API_KEY'],
+    docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/brave-search',
+  },
+  {
+    name: 'sequential-thinking',
+    description: '顺序思考：引导 LLM 进行结构化思考',
+    category: '推理',
+    type: 'stdio',
+    command: 'npx',
+    args: ['-y', '@modelcontextprotocol/server-sequential-thinking'],
+    docs: 'https://github.com/modelcontextprotocol/servers/tree/main/src/sequentialthinking',
+  },
+];
+
+// 获取 MCP 市场列表
+app.get("/api/mcp-marketplace", (req, res) => {
+  res.json({ servers: MCP_MARKETPLACE });
+});
+
+// ============= MCP 服务器 API =============
+
+// 获取所有 MCP 服务器
+app.get("/api/mcp-servers", async (req, res) => {
+  try {
+    const servers = await getAllMcpServers();
+    res.json({ servers: servers.map(sanitizeMcpServer) });
+  } catch (error: any) {
+    console.error("[MCP] List Error:", error);
+    res.status(500).json({ error: error?.message || "获取 MCP 服务器失败" });
+  }
+});
+
+// 创建 MCP 服务器
+app.post("/api/mcp-servers", async (req, res) => {
+  try {
+    const { name, description, type, command, args, env, url, headers, enabled, source } = req.body;
+
+    if (!name || !type) {
+      return res.status(400).json({ error: "缺少必填字段（name, type）" });
+    }
+    if (!['stdio', 'sse', 'http'].includes(type)) {
+      return res.status(400).json({ error: "type 必须是 stdio、sse 或 http" });
+    }
+    if (type === 'stdio' && !command) {
+      return res.status(400).json({ error: "stdio 类型必须提供 command" });
+    }
+    if ((type === 'sse' || type === 'http') && !url) {
+      return res.status(400).json({ error: "sse/http 类型必须提供 url" });
+    }
+
+    const now = new Date().toISOString();
+    const server = await createMcpServer({
+      id: uuidv4(),
+      name,
+      description: description || null,
+      type,
+      command: command || null,
+      args: args ? (typeof args === 'string' ? args : JSON.stringify(args)) : null,
+      env: env ? (typeof env === 'string' ? env : JSON.stringify(env)) : null,
+      url: url || null,
+      headers: headers ? (typeof headers === 'string' ? headers : JSON.stringify(headers)) : null,
+      enabled: enabled === false ? 0 : 1,
+      source: source || 'manual',
+      created_at: now,
+      updated_at: now,
+    });
+
+    res.json({ server: sanitizeMcpServer(server) });
+  } catch (error: any) {
+    console.error("[MCP] Create Error:", error);
+    if (error?.message?.includes('UNIQUE')) {
+      return res.status(400).json({ error: "MCP 服务器名称已存在" });
+    }
+    res.status(500).json({ error: error?.message || "创建 MCP 服务器失败" });
+  }
+});
+
+// 更新 MCP 服务器
+app.patch("/api/mcp-servers/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { name, description, type, command, args, env, url, headers, enabled, source } = req.body;
+
+    // 对 args/env/headers 统一序列化为字符串
+    const updates: any = {};
+    if (name !== undefined) updates.name = name;
+    if (description !== undefined) updates.description = description;
+    if (type !== undefined) updates.type = type;
+    if (command !== undefined) updates.command = command;
+    if (args !== undefined) updates.args = typeof args === 'string' ? args : JSON.stringify(args);
+    if (env !== undefined) updates.env = typeof env === 'string' ? env : JSON.stringify(env);
+    if (url !== undefined) updates.url = url;
+    if (headers !== undefined) updates.headers = typeof headers === 'string' ? headers : JSON.stringify(headers);
+    if (enabled !== undefined) updates.enabled = enabled ? 1 : 0;
+    if (source !== undefined) updates.source = source;
+
+    const success = await updateMcpServer(id, updates);
+    if (!success) {
+      return res.status(404).json({ error: "MCP 服务器不存在" });
+    }
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error("[MCP] Update Error:", error);
+    res.status(500).json({ error: error?.message || "更新 MCP 服务器失败" });
+  }
+});
+
+// 删除 MCP 服务器
+app.delete("/api/mcp-servers/:id", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const success = await deleteMcpServer(id);
+    if (!success) {
+      return res.status(404).json({ error: "MCP 服务器不存在" });
+    }
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error("[MCP] Delete Error:", error);
+    res.status(500).json({ error: error?.message || "删除 MCP 服务器失败" });
+  }
+});
+
+// 批量启用/禁用 MCP 服务器
+app.patch("/api/mcp-servers/:id/toggle", async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { enabled } = req.body;
+    const success = await updateMcpServer(id, { enabled: enabled ? 1 : 0 });
+    if (!success) {
+      return res.status(404).json({ error: "MCP 服务器不存在" });
+    }
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error("[MCP] Toggle Error:", error);
+    res.status(500).json({ error: error?.message || "切换 MCP 服务器状态失败" });
   }
 });
 
@@ -1053,13 +1450,17 @@ app.post("/api/chat", async (req, res) => {
   const sdkSessionId = session.sdk_session_id;
   const workingDir = cwd || process.cwd();
 
+  // 声明在 try 之前，以便 catch 块也能访问
+  let mcpServersConfig: Record<string, any> = {};
+  let hasMcpServers = false;
+
   try {
     console.log(`[Chat] 调用 SDK query...`);
     console.log(`[Chat] - Model: ${selectedModel}`);
     console.log(`[Chat] - Resume: ${sdkSessionId || 'none'}`);
     console.log(`[Chat] - CWD: ${workingDir}`);
     console.log(`[Chat] - PermissionMode: ${permissionMode || 'default'}`);
-    
+
     // 创建 canUseTool 回调
     const canUseTool: CanUseTool = async (toolName, input, options) => {
       console.log(`[Permission] Tool request: ${toolName}`);
@@ -1115,6 +1516,13 @@ app.post("/api/chat", async (req, res) => {
       });
     };
     
+    // 加载已启用的 MCP 服务器配置
+    mcpServersConfig = await getEnabledMcpServersConfig();
+    hasMcpServers = Object.keys(mcpServersConfig).length > 0;
+    if (hasMcpServers) {
+      console.log(`[Chat] 已加载 ${Object.keys(mcpServersConfig).length} 个 MCP 服务器:`, Object.keys(mcpServersConfig).join(', '));
+    }
+
     // 使用 Query API 发送消息
     // 如果有 sdk_session_id，使用 resume 恢复对话上下文
     const stream = query({
@@ -1126,6 +1534,7 @@ app.post("/api/chat", async (req, res) => {
         systemPrompt: systemPrompt || defaultSystemPrompt,
         permissionMode: permissionMode || 'default',
         canUseTool,
+        ...(hasMcpServers ? { mcpServers: mcpServersConfig } : {}),  // 注入 MCP 服务器配置
         ...(sdkSessionId ? { resume: sdkSessionId } : {})  // 使用 resume 恢复对话
       }
     });
@@ -1268,8 +1677,16 @@ app.post("/api/chat", async (req, res) => {
     console.error(`[Chat] Error Code:`, error?.code);
     console.error(`[Chat] Error Stack:`, error?.stack);
     console.error(`[Chat] Full Error:`, JSON.stringify(error, null, 2));
-    
-    const errorMessage = error?.message || "处理请求时发生错误";
+
+    let errorMessage = error?.message || "处理请求时发生错误";
+
+    // 当出现 "fetch failed" 且有 MCP 服务器启用时，提示可能是 MCP 初始化失败
+    if (errorMessage === 'fetch failed' && hasMcpServers) {
+      const mcpNames = Object.keys(mcpServersConfig);
+      errorMessage = `SDK 连接失败（fetch failed），可能是以下 MCP 服务器初始化失败导致：${mcpNames.join(', ')}。请尝试在设置中禁用部分 MCP 服务器后重试。`;
+      console.error(`[Chat] MCP 服务器可能初始化失败:`, mcpNames);
+    }
+
     res.write(`data: ${JSON.stringify({ type: "error", message: errorMessage })}\n\n`);
     res.end();
   }

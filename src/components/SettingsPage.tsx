@@ -30,6 +30,7 @@ import { MODEL_PROVIDERS, DEFAULT_BASE_URL } from '../constants/model';
 import { PERMISSION_MODES } from '../constants/permission';
 import { API_PATHS, EXTERNAL_URLS } from '../constants/api';
 import { STORAGE_KEYS } from '../constants/storage';
+import { McpConfigSection } from './McpConfigSection';
 
 interface SettingsPageProps {
   agents: CustomAgent[];
@@ -114,6 +115,7 @@ export function SettingsPage({
     sessions: number;
     messages: number;
     customModels: number;
+    mcpServers: number;
     dbSizeKB: number;
     tables: string[];
   } | null>(null);
@@ -910,11 +912,21 @@ export function SettingsPage({
           </div>
         </div>
 
-        <div 
-          style={{ 
-            height: '1px', 
-            backgroundColor: 'var(--td-component-border)' 
-          }} 
+        <div
+          style={{
+            height: '1px',
+            backgroundColor: 'var(--td-component-border)'
+          }}
+        />
+
+        {/* MCP 服务器配置 */}
+        <McpConfigSection />
+
+        <div
+          style={{
+            height: '1px',
+            backgroundColor: 'var(--td-component-border)'
+          }}
         />
 
         {/* Agent 配置 */}
@@ -1208,69 +1220,86 @@ export function SettingsPage({
           {dbStats ? (
             <div className="space-y-4">
               {/* 统计卡片 */}
-              <div className="grid grid-cols-4 gap-3">
-                <div 
+              <div className="grid grid-cols-5 gap-3">
+                <div
                   className="p-4 rounded-lg text-center"
                   style={{ backgroundColor: 'var(--td-bg-color-component)' }}
                 >
-                  <div 
+                  <div
                     className="text-2xl font-semibold"
                     style={{ color: 'var(--td-brand-color)' }}
                   >
                     {dbStats.sessions}
                   </div>
-                  <div 
+                  <div
                     className="text-xs mt-1"
                     style={{ color: 'var(--td-text-color-placeholder)' }}
                   >
                     会话
                   </div>
                 </div>
-                <div 
+                <div
                   className="p-4 rounded-lg text-center"
                   style={{ backgroundColor: 'var(--td-bg-color-component)' }}
                 >
-                  <div 
+                  <div
                     className="text-2xl font-semibold"
                     style={{ color: 'var(--td-brand-color)' }}
                   >
                     {dbStats.messages}
                   </div>
-                  <div 
+                  <div
                     className="text-xs mt-1"
                     style={{ color: 'var(--td-text-color-placeholder)' }}
                   >
                     消息
                   </div>
                 </div>
-                <div 
+                <div
                   className="p-4 rounded-lg text-center"
                   style={{ backgroundColor: 'var(--td-bg-color-component)' }}
                 >
-                  <div 
+                  <div
                     className="text-2xl font-semibold"
                     style={{ color: 'var(--td-brand-color)' }}
                   >
                     {dbStats.customModels}
                   </div>
-                  <div 
+                  <div
                     className="text-xs mt-1"
                     style={{ color: 'var(--td-text-color-placeholder)' }}
                   >
                     自定义模型
                   </div>
                 </div>
-                <div 
+                <div
                   className="p-4 rounded-lg text-center"
                   style={{ backgroundColor: 'var(--td-bg-color-component)' }}
                 >
-                  <div 
+                  <div
+                    className="text-2xl font-semibold"
+                    style={{ color: 'var(--td-brand-color)' }}
+                  >
+                    {dbStats.mcpServers}
+                  </div>
+                  <div
+                    className="text-xs mt-1"
+                    style={{ color: 'var(--td-text-color-placeholder)' }}
+                  >
+                    MCP 服务器
+                  </div>
+                </div>
+                <div
+                  className="p-4 rounded-lg text-center"
+                  style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                >
+                  <div
                     className="text-2xl font-semibold"
                     style={{ color: 'var(--td-brand-color)' }}
                   >
                     {dbStats.dbSizeKB >= 1024 ? `${(dbStats.dbSizeKB / 1024).toFixed(1)}M` : `${dbStats.dbSizeKB}K`}
                   </div>
-                  <div 
+                  <div
                     className="text-xs mt-1"
                     style={{ color: 'var(--td-text-color-placeholder)' }}
                   >
@@ -1334,7 +1363,7 @@ export function SettingsPage({
                       className="text-xs mt-1"
                       style={{ color: 'var(--td-text-color-placeholder)' }}
                     >
-                      删除所有会话、消息和自定义模型配置，此操作不可恢复
+                      删除所有会话、消息、自定义模型和 MCP 服务器配置，此操作不可恢复
                     </div>
                   </div>
                   <Popconfirm
