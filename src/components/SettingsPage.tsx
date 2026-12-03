@@ -1,18 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import {
-  Form,
-  Input,
-  Textarea,
-  Button,
-  Tooltip,
-  Popconfirm,
-  MessagePlugin,
-  Loading,
-  Link,
-  Tag,
-  Select,
-  Dialog
-} from 'tdesign-react';
+import { Button, Input, Select, Spinner } from 'glisse';
 import {
   AddIcon,
   EditIcon,
@@ -21,8 +8,13 @@ import {
   CheckCircleFilledIcon,
   CloseCircleFilledIcon,
   RefreshIcon,
-  FolderOpenIcon
-} from 'tdesign-icons-react';
+  FolderOpenIcon,
+} from '../utils/icons';
+import { Tooltip } from './ui/Tooltip';
+import { Tag } from './ui/Tag';
+import { Popconfirm } from './ui/Popconfirm';
+import { Textarea } from './ui/Textarea';
+import { toast } from './ui/Toast';
 import { Bot, Sparkles } from 'lucide-react';
 import { CustomAgent, CustomModel, PermissionMode } from '../types';
 import { PRESET_ICONS, PRESET_COLORS, PRESET_TEMPLATES } from '../constants/agent';
@@ -159,7 +151,7 @@ export function SettingsPage({
     // 至少需要配置一个有效的值
     const hasAnyConfig = envConfig.apiKey.trim() || envConfig.authToken.trim();
     if (!hasAnyConfig) {
-      MessagePlugin.warning('请至少配置 API Key 或 Auth Token');
+      toast.warning('请至少配置 API Key 或 Auth Token');
       return;
     }
     
@@ -179,16 +171,16 @@ export function SettingsPage({
       const data = await response.json();
       
       if (data.success) {
-        MessagePlugin.success(data.message);
+        toast.success(data.message);
         setShowEnvConfig(false);
         setEnvConfig({ apiKey: '', authToken: '', internetEnv: '', baseUrl: '' });
         // 重新检查登录状态
         checkLoginStatus();
       } else {
-        MessagePlugin.error(data.error || '保存失败');
+        toast.error(data.error || '保存失败');
       }
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '保存失败');
+      toast.error(error?.message || '保存失败');
     } finally {
       setSavingEnv(false);
     }
@@ -249,34 +241,34 @@ export function SettingsPage({
 
   const handleSaveModel = async () => {
     if (!modelFormData.modelId.trim() || !modelFormData.name.trim() || !modelFormData.baseUrl.trim()) {
-      MessagePlugin.warning('请填写模型 ID、名称和 Base URL');
+      toast.warning('请填写模型 ID、名称和 Base URL');
       return;
     }
     if (!editingModel && !modelFormData.apiKey.trim()) {
-      MessagePlugin.warning('新增模型请填写 API Key');
+      toast.warning('新增模型请填写 API Key');
       return;
     }
 
     try {
       if (editingModel) {
         await onUpdateCustomModel(editingModel.id, modelFormData);
-        MessagePlugin.success('自定义模型已更新');
+        toast.success('自定义模型已更新');
       } else {
         await onAddCustomModel(modelFormData);
-        MessagePlugin.success('自定义模型已添加');
+        toast.success('自定义模型已添加');
       }
       resetModelForm();
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '操作失败，请重试');
+      toast.error(error?.message || '操作失败，请重试');
     }
   };
 
   const handleDeleteModel = async (id: string) => {
     try {
       await onDeleteCustomModel(id);
-      MessagePlugin.success('自定义模型已删除');
+      toast.success('自定义模型已删除');
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '删除失败，请重试');
+      toast.error(error?.message || '删除失败，请重试');
     }
   };
 
@@ -299,13 +291,13 @@ export function SettingsPage({
       const res = await fetch(API_PATHS.dbClear, { method: 'DELETE' });
       const data = await res.json();
       if (data.success) {
-        MessagePlugin.success('数据库已清空');
+        toast.success('数据库已清空');
         fetchDbStats();
       } else {
-        MessagePlugin.error(data.error || '清空失败');
+        toast.error(data.error || '清空失败');
       }
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '清空数据库失败');
+      toast.error(error?.message || '清空数据库失败');
     }
   }, [fetchDbStats]);
 
@@ -313,7 +305,7 @@ export function SettingsPage({
   const handleSaveDefaultConfig = () => {
     localStorage.setItem(STORAGE_KEYS.defaultAgentId, defaultAgentId);
     localStorage.setItem(STORAGE_KEYS.defaultCwd, defaultCwd);
-    MessagePlugin.success('默认对话配置已保存');
+    toast.success('默认对话配置已保存');
   };
 
   const handleEdit = (agent: CustomAgent) => {
@@ -332,21 +324,21 @@ export function SettingsPage({
 
   const handleSave = () => {
     if (!formData.name.trim() || !formData.systemPrompt.trim()) {
-      MessagePlugin.warning('请填写名称和系统提示词');
+      toast.warning('请填写名称和系统提示词');
       return;
     }
 
     try {
       if (editingAgent) {
         onUpdate(editingAgent.id, formData);
-        MessagePlugin.success('Agent 已更新');
+        toast.success('Agent 已更新');
       } else {
         onAdd(formData);
-        MessagePlugin.success('Agent 已创建');
+        toast.success('Agent 已创建');
       }
       resetForm();
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '操作失败，请重试');
+      toast.error(error?.message || '操作失败，请重试');
     }
   };
 
@@ -362,9 +354,9 @@ export function SettingsPage({
   const handleDelete = (id: string) => {
     try {
       onDelete(id);
-      MessagePlugin.success('Agent 已删除');
+      toast.success('Agent 已删除');
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '删除失败，请重试');
+      toast.error(error?.message || '删除失败，请重试');
     }
   };
 
@@ -382,11 +374,11 @@ export function SettingsPage({
         <div>
           <h1 
             className="text-2xl font-semibold mb-2"
-            style={{ color: 'var(--td-text-color-primary)' }}
+            style={{ color: 'var(--app-text)' }}
           >
             设置
           </h1>
-          <p style={{ color: 'var(--td-text-color-secondary)' }}>
+          <p style={{ color: 'var(--app-text-muted)' }}>
             管理应用配置、自定义模型和 Agent
           </p>
         </div>
@@ -396,13 +388,13 @@ export function SettingsPage({
           <div className="mb-4">
             <h2 
               className="text-lg font-medium"
-              style={{ color: 'var(--td-text-color-primary)' }}
+              style={{ color: 'var(--app-text)' }}
             >
               默认对话配置
             </h2>
             <p 
               className="text-sm mt-1"
-              style={{ color: 'var(--td-text-color-secondary)' }}
+              style={{ color: 'var(--app-text-muted)' }}
             >
               新建对话时默认使用的 Agent 和工作目录
             </p>
@@ -412,7 +404,7 @@ export function SettingsPage({
             <div>
               <label 
                 className="text-sm font-medium block mb-2"
-                style={{ color: 'var(--td-text-color-primary)' }}
+                style={{ color: 'var(--app-text)' }}
               >
                 默认 Agent
               </label>
@@ -425,8 +417,8 @@ export function SettingsPage({
                       key={agent.id}
                       className="p-2.5 rounded-lg cursor-pointer transition-all border-2"
                       style={{
-                        borderColor: isSelected ? (agent.color || 'var(--td-brand-color)') : 'transparent',
-                        backgroundColor: isSelected ? 'var(--td-brand-color-light)' : 'var(--td-bg-color-component)',
+                        borderColor: isSelected ? (agent.color || 'var(--app-accent)') : 'transparent',
+                        backgroundColor: isSelected ? 'var(--app-accent-soft)' : 'var(--app-component)',
                       }}
                       onClick={() => setDefaultAgentId(agent.id)}
                     >
@@ -438,11 +430,11 @@ export function SettingsPage({
                           <AgentIcon size={14} color="white" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="text-sm font-medium truncate" style={{ color: 'var(--td-text-color-primary)' }}>
+                          <div className="text-sm font-medium truncate" style={{ color: 'var(--app-text)' }}>
                             {agent.name}
                           </div>
                           {agent.description && (
-                            <div className="text-xs truncate" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                            <div className="text-xs truncate" style={{ color: 'var(--app-text-placeholder)' }}>
                               {agent.description}
                             </div>
                           )}
@@ -457,23 +449,23 @@ export function SettingsPage({
             <div>
               <label 
                 className="text-sm font-medium block mb-2"
-                style={{ color: 'var(--td-text-color-primary)' }}
+                style={{ color: 'var(--app-text)' }}
               >
-                默认工作目录 <span style={{ color: 'var(--td-text-color-placeholder)' }}>(可选)</span>
+                默认工作目录 <span style={{ color: 'var(--app-text-placeholder)' }}>(可选)</span>
               </label>
               <Input
                 value={defaultCwd}
-                onChange={(v) => setDefaultCwd(v as string)}
+                onValueChange={(v) => setDefaultCwd(v as string)}
                 placeholder="例如：/Users/username/projects/my-app"
-                prefixIcon={<FolderOpenIcon />}
+                icon={<FolderOpenIcon size={16} />}
               />
-              <p className="text-xs mt-1.5" style={{ color: 'var(--td-text-color-placeholder)' }}>
+              <p className="text-xs mt-1.5" style={{ color: 'var(--app-text-placeholder)' }}>
                 指定 Agent 的工作目录，用于文件操作等
               </p>
             </div>
 
             <div className="flex justify-end">
-              <Button theme="primary" onClick={handleSaveDefaultConfig}>
+              <Button variant="filled" onClick={handleSaveDefaultConfig}>
                 保存配置
               </Button>
             </div>
@@ -486,19 +478,19 @@ export function SettingsPage({
             <div>
               <h2 
                 className="text-lg font-medium"
-                style={{ color: 'var(--td-text-color-primary)' }}
+                style={{ color: 'var(--app-text)' }}
               >
                 登录配置
               </h2>
               <p 
                 className="text-sm mt-1"
-                style={{ color: 'var(--td-text-color-secondary)' }}
+                style={{ color: 'var(--app-text-muted)' }}
               >
                 支持环境变量或 CodeBuddy CLI 登录
               </p>
             </div>
             <Button 
-              variant="text" 
+              variant="glass" className="glisse-text-button" 
               icon={<RefreshIcon />}
               onClick={checkLoginStatus}
               loading={loginStatus.checking}
@@ -511,8 +503,8 @@ export function SettingsPage({
           <div className="flex items-center gap-3 mb-6">
             {loginStatus.checking ? (
               <>
-                <Loading size="small" />
-                <span style={{ color: 'var(--td-text-color-secondary)' }}>
+                <Spinner size="sm" aria-label="正在检查登录状态" />
+                <span style={{ color: 'var(--app-text-muted)' }}>
                   正在检查登录状态...
                 </span>
               </>
@@ -520,9 +512,9 @@ export function SettingsPage({
               <>
                 <CheckCircleFilledIcon 
                   size="20px" 
-                  style={{ color: 'var(--td-success-color)' }} 
+                  style={{ color: 'var(--app-success)' }} 
                 />
-                <span style={{ color: 'var(--td-text-color-primary)' }}>
+                <span style={{ color: 'var(--app-text)' }}>
                   已登录
                 </span>
                 <Tag size="small" variant="outline">
@@ -531,7 +523,7 @@ export function SettingsPage({
                 {loginStatus.method === 'env' && loginStatus.apiKey && (
                   <span 
                     className="text-sm font-mono"
-                    style={{ color: 'var(--td-text-color-secondary)' }}
+                    style={{ color: 'var(--app-text-muted)' }}
                   >
                     {loginStatus.apiKey}
                   </span>
@@ -541,9 +533,9 @@ export function SettingsPage({
               <>
                 <CloseCircleFilledIcon 
                   size="20px" 
-                  style={{ color: 'var(--td-text-color-placeholder)' }} 
+                  style={{ color: 'var(--app-text-placeholder)' }} 
                 />
-                <span style={{ color: 'var(--td-text-color-secondary)' }}>
+                <span style={{ color: 'var(--app-text-muted)' }}>
                   未登录
                 </span>
               </>
@@ -554,7 +546,7 @@ export function SettingsPage({
           <div className="mb-6">
             <h3 
               className="text-sm font-medium mb-3"
-              style={{ color: 'var(--td-text-color-secondary)' }}
+              style={{ color: 'var(--app-text-muted)' }}
             >
               方式一：环境变量
             </h3>
@@ -565,47 +557,49 @@ export function SettingsPage({
                   <div>
                     <label 
                       className="text-xs block mb-1"
-                      style={{ color: 'var(--td-text-color-placeholder)' }}
+                      style={{ color: 'var(--app-text-placeholder)' }}
                     >
                       CODEBUDDY_API_KEY
                     </label>
                     <Input
                       type="password"
-                      size="small"
+                      size="sm"
                       value={envConfig.apiKey}
-                      onChange={(v) => setEnvConfig(prev => ({ ...prev, apiKey: v as string }))}
+                      onValueChange={(v) => setEnvConfig(prev => ({ ...prev, apiKey: v as string }))}
                       placeholder="API 密钥（推荐）"
                     />
                   </div>
                   <div>
                     <label 
                       className="text-xs block mb-1"
-                      style={{ color: 'var(--td-text-color-placeholder)' }}
+                      style={{ color: 'var(--app-text-placeholder)' }}
                     >
                       CODEBUDDY_AUTH_TOKEN
                     </label>
                     <Input
                       type="password"
-                      size="small"
+                      size="sm"
                       value={envConfig.authToken}
-                      onChange={(v) => setEnvConfig(prev => ({ ...prev, authToken: v as string }))}
+                      onValueChange={(v) => setEnvConfig(prev => ({ ...prev, authToken: v as string }))}
                       placeholder="认证令牌"
                     />
                   </div>
                   <div>
                     <label 
                       className="text-xs block mb-1"
-                      style={{ color: 'var(--td-text-color-placeholder)' }}
+                      style={{ color: 'var(--app-text-placeholder)' }}
                     >
                       CODEBUDDY_INTERNET_ENVIRONMENT
                     </label>
                     <Select
-                      size="small"
+                      size="sm"
                       value={envConfig.internetEnv}
-                      onChange={(v) => setEnvConfig(prev => ({ ...prev, internetEnv: v as any }))}
-                      placeholder="网络环境（可选）"
-                      clearable
-                      options={[
+                      onValueChange={(v) =>
+                        setEnvConfig(prev => ({ ...prev, internetEnv: (v || '') as any }))
+                      }
+                      aria-label="网络环境"
+                      items={[
+                        { label: '不设置', value: '' },
                         { label: 'internal', value: 'internal' },
                         { label: 'iOA', value: 'iOA' },
                       ]}
@@ -614,30 +608,30 @@ export function SettingsPage({
                   <div>
                     <label 
                       className="text-xs block mb-1"
-                      style={{ color: 'var(--td-text-color-placeholder)' }}
+                      style={{ color: 'var(--app-text-placeholder)' }}
                     >
                       CODEBUDDY_BASE_URL
                     </label>
                     <Input
-                      size="small"
+                      size="sm"
                       value={envConfig.baseUrl}
-                      onChange={(v) => setEnvConfig(prev => ({ ...prev, baseUrl: v as string }))}
+                      onValueChange={(v) => setEnvConfig(prev => ({ ...prev, baseUrl: v as string }))}
                       placeholder="自定义 URL（可选）"
                     />
                   </div>
                 </div>
                 <div className="flex items-center gap-2">
                   <Button 
-                    size="small"
-                    theme="primary" 
+                    size="sm"
+                    variant="filled" 
                     onClick={saveEnvConfig}
                     loading={savingEnv}
                   >
                     保存
                   </Button>
                   <Button 
-                    size="small"
-                    variant="text" 
+                    size="sm"
+                    variant="glass" className="glisse-text-button" 
                     onClick={() => {
                       setShowEnvConfig(false);
                       setEnvConfig({ apiKey: '', authToken: '', internetEnv: '', baseUrl: '' });
@@ -647,7 +641,7 @@ export function SettingsPage({
                   </Button>
                   <span 
                     className="text-xs"
-                    style={{ color: 'var(--td-text-color-placeholder)' }}
+                    style={{ color: 'var(--app-text-placeholder)' }}
                   >
                     仅当前进程有效
                   </span>
@@ -655,8 +649,8 @@ export function SettingsPage({
               </div>
             ) : (
               <Button 
-                variant="outline" 
-                size="small"
+                variant="glass" 
+                size="sm"
                 onClick={() => setShowEnvConfig(true)}
               >
                 配置环境变量
@@ -668,7 +662,7 @@ export function SettingsPage({
           <div>
             <h3 
               className="text-sm font-medium mb-3"
-              style={{ color: 'var(--td-text-color-secondary)' }}
+              style={{ color: 'var(--app-text-muted)' }}
             >
               方式二：CodeBuddy CLI
             </h3>
@@ -676,27 +670,28 @@ export function SettingsPage({
               <code 
                 className="px-3 py-1.5 rounded text-sm"
                 style={{ 
-                  backgroundColor: 'var(--td-bg-color-component)',
-                  color: 'var(--td-text-color-primary)'
+                  backgroundColor: 'var(--app-component)',
+                  color: 'var(--app-text)'
                 }}
               >
                 codebuddy
               </code>
-              <Link 
+              <a
                 href={EXTERNAL_URLS.codebuddyCliDocs}
                 target="_blank"
-                theme="primary"
-                size="small"
+                rel="noreferrer noopener"
+                className="text-sm hover:underline"
+                style={{ color: 'var(--app-accent)' }}
               >
                 查看文档
-              </Link>
+              </a>
             </div>
           </div>
           
           {loginStatus.error && !loginStatus.isLoggedIn && (
             <div 
               className="text-xs mt-4"
-              style={{ color: 'var(--td-text-color-placeholder)' }}
+              style={{ color: 'var(--app-text-placeholder)' }}
             >
               {loginStatus.error}
             </div>
@@ -706,7 +701,7 @@ export function SettingsPage({
         <div 
           style={{ 
             height: '1px', 
-            backgroundColor: 'var(--td-component-border)' 
+            backgroundColor: 'var(--app-border)' 
           }} 
         />
 
@@ -715,13 +710,13 @@ export function SettingsPage({
           <div className="mb-4">
             <h2 
               className="text-lg font-medium"
-              style={{ color: 'var(--td-text-color-primary)' }}
+              style={{ color: 'var(--app-text)' }}
             >
               自定义模型
             </h2>
             <p 
               className="text-sm mt-1"
-              style={{ color: 'var(--td-text-color-secondary)' }}
+              style={{ color: 'var(--app-text-muted)' }}
             >
               添加 OpenAI 兼容 API 的自定义模型
             </p>
@@ -733,42 +728,43 @@ export function SettingsPage({
               <div 
                 className="p-5 rounded-xl border"
                 style={{ 
-                  backgroundColor: 'var(--td-bg-color-container)',
-                  borderColor: 'var(--td-component-border)'
+                  backgroundColor: 'var(--app-surface)',
+                  borderColor: 'var(--app-border)'
                 }}
               >
                 <div className="space-y-4">
                   <div className="flex justify-between items-center mb-2">
-                    <h4 className="text-base font-medium" style={{ color: 'var(--td-text-color-primary)' }}>
+                    <h4 className="text-base font-medium" style={{ color: 'var(--app-text)' }}>
                       {editingModel ? '编辑自定义模型' : '添加自定义模型'}
                     </h4>
-                    <Button variant="text" onClick={resetModelForm}>取消</Button>
+                    <Button variant="glass" className="glisse-text-button" onClick={resetModelForm}>取消</Button>
                   </div>
                   
                   <div className="space-y-4">
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                          提供商 <span style={{ color: 'var(--td-error-color)' }}>*</span>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                          提供商 <span style={{ color: 'var(--app-danger)' }}>*</span>
                         </label>
                         <Select
                           value={modelFormData.provider}
-                          onChange={(v) => handleProviderChange(v as string)}
+                          onValueChange={(v) => handleProviderChange(v)}
                           style={{ width: '100%' }}
-                        >
-                          {MODEL_PROVIDERS.map(p => (
-                            <Select.Option key={p.value} value={p.value} label={p.label} />
-                          ))}
-                        </Select>
+                          aria-label="模型提供商"
+                          items={MODEL_PROVIDERS.map((provider) => ({
+                            value: provider.value,
+                            label: provider.label,
+                          }))}
+                        />
                       </div>
 
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                          模型 ID <span style={{ color: 'var(--td-error-color)' }}>*</span>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                          模型 ID <span style={{ color: 'var(--app-danger)' }}>*</span>
                         </label>
                         <Input
                           value={modelFormData.modelId}
-                          onChange={(v) => setModelFormData(prev => ({ ...prev, modelId: v as string }))}
+                          onValueChange={(v) => setModelFormData(prev => ({ ...prev, modelId: v as string }))}
                           placeholder="例如：gpt-4o、deepseek-chat"
                         />
                       </div>
@@ -776,55 +772,55 @@ export function SettingsPage({
 
                     <div className="grid grid-cols-2 gap-3">
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                          显示名称 <span style={{ color: 'var(--td-error-color)' }}>*</span>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                          显示名称 <span style={{ color: 'var(--app-danger)' }}>*</span>
                         </label>
                         <Input
                           value={modelFormData.name}
-                          onChange={(v) => setModelFormData(prev => ({ ...prev, name: v as string }))}
+                          onValueChange={(v) => setModelFormData(prev => ({ ...prev, name: v as string }))}
                           placeholder="例如：GPT-4o、DeepSeek Chat"
                         />
                       </div>
 
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
                           描述
                         </label>
                         <Input
                           value={modelFormData.description}
-                          onChange={(v) => setModelFormData(prev => ({ ...prev, description: v as string }))}
+                          onValueChange={(v) => setModelFormData(prev => ({ ...prev, description: v as string }))}
                           placeholder="可选的模型描述"
                         />
                       </div>
                     </div>
 
                     <div>
-                      <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                        Base URL <span style={{ color: 'var(--td-error-color)' }}>*</span>
+                      <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                        Base URL <span style={{ color: 'var(--app-danger)' }}>*</span>
                       </label>
                       <Input
                         value={modelFormData.baseUrl}
-                        onChange={(v) => setModelFormData(prev => ({ ...prev, baseUrl: v as string }))}
+                        onValueChange={(v) => setModelFormData(prev => ({ ...prev, baseUrl: v as string }))}
                         placeholder={DEFAULT_BASE_URL}
                       />
                     </div>
 
                     <div>
-                      <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                        API Key {!editingModel && <span style={{ color: 'var(--td-error-color)' }}>*</span>}
+                      <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                        API Key {!editingModel && <span style={{ color: 'var(--app-danger)' }}>*</span>}
                       </label>
                       <Input
                         type="password"
                         value={modelFormData.apiKey}
-                        onChange={(v) => setModelFormData(prev => ({ ...prev, apiKey: v as string }))}
+                        onValueChange={(v) => setModelFormData(prev => ({ ...prev, apiKey: v as string }))}
                         placeholder={editingModel ? '留空则不修改' : 'sk-...'}
                       />
                     </div>
                   </div>
                   
                   <div className="flex justify-end gap-2 pt-2">
-                    <Button variant="outline" onClick={resetModelForm}>取消</Button>
-                    <Button theme="primary" onClick={handleSaveModel}>
+                    <Button variant="glass" onClick={resetModelForm}>取消</Button>
+                    <Button variant="filled" onClick={handleSaveModel}>
                       {editingModel ? '保存修改' : '添加模型'}
                     </Button>
                   </div>
@@ -832,10 +828,10 @@ export function SettingsPage({
               </div>
             ) : (
               <>
-                <Button 
-                  icon={<AddIcon />} 
-                  variant="dashed" 
-                  block 
+                <Button
+                  icon={<AddIcon size={16} />}
+                  variant="glass"
+                  style={{ width: '100%' }}
                   onClick={() => setIsCreatingModel(true)}
                 >
                   添加自定义模型
@@ -844,7 +840,7 @@ export function SettingsPage({
                 {/* 已有的自定义模型 */}
                 {customModels.length > 0 && (
                   <div>
-                    <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--td-text-color-secondary)' }}>
+                    <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--app-text-muted)' }}>
                       已添加的模型 ({customModels.length})
                     </h4>
                     <div className="space-y-2">
@@ -854,7 +850,7 @@ export function SettingsPage({
                           <div 
                             key={model.id} 
                             className="p-3 rounded-lg"
-                            style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                            style={{ backgroundColor: 'var(--app-component)' }}
                           >
                             <div className="flex items-center gap-3">
                               <div 
@@ -865,23 +861,23 @@ export function SettingsPage({
                               </div>
                               <div className="flex-1 min-w-0">
                                 <div className="flex items-center gap-2">
-                                  <span className="font-medium" style={{ color: 'var(--td-text-color-primary)' }}>
+                                  <span className="font-medium" style={{ color: 'var(--app-text)' }}>
                                     {model.name}
                                   </span>
                                   <Tag size="small" variant="outline" style={{ fontSize: '10px' }}>
                                     {providerLabel}
                                   </Tag>
                                 </div>
-                                <div className="text-xs truncate" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                                <div className="text-xs truncate" style={{ color: 'var(--app-text-placeholder)' }}>
                                   {model.modelId} · {model.baseUrl}
                                 </div>
                               </div>
                               <div className="flex gap-1">
                                 <Tooltip content="编辑">
                                   <Button 
-                                    variant="text" 
-                                    shape="circle" 
-                                    size="small"
+                                    variant="glass" className="glisse-text-button" 
+                                     
+                                    size="sm"
                                     icon={<EditIcon />}
                                     onClick={() => handleEditModel(model)}
                                   />
@@ -891,9 +887,9 @@ export function SettingsPage({
                                   onConfirm={() => handleDeleteModel(model.id)}
                                 >
                                   <Button 
-                                    variant="text" 
-                                    shape="circle" 
-                                    size="small"
+                                    variant="glass" className="glisse-text-button" 
+                                     
+                                    size="sm"
                                     icon={<DeleteIcon />}
                                   />
                                 </Popconfirm>
@@ -913,7 +909,7 @@ export function SettingsPage({
         <div 
           style={{ 
             height: '1px', 
-            backgroundColor: 'var(--td-component-border)' 
+            backgroundColor: 'var(--app-border)' 
           }} 
         />
 
@@ -922,13 +918,13 @@ export function SettingsPage({
           <div className="mb-4">
             <h2 
               className="text-lg font-medium"
-              style={{ color: 'var(--td-text-color-primary)' }}
+              style={{ color: 'var(--app-text)' }}
             >
               Agent 配置
             </h2>
             <p 
               className="text-sm mt-1"
-              style={{ color: 'var(--td-text-color-secondary)' }}
+              style={{ color: 'var(--app-text-muted)' }}
             >
               创建和管理自定义 Agent
             </p>
@@ -940,43 +936,43 @@ export function SettingsPage({
                 <div 
                   className="p-5 rounded-xl border"
                   style={{ 
-                    backgroundColor: 'var(--td-bg-color-container)',
-                    borderColor: 'var(--td-component-border)'
+                    backgroundColor: 'var(--app-surface)',
+                    borderColor: 'var(--app-border)'
                   }}
                 >
                   <div className="space-y-4">
                     <div className="flex justify-between items-center mb-2">
-                      <h4 className="text-base font-medium" style={{ color: 'var(--td-text-color-primary)' }}>
+                      <h4 className="text-base font-medium" style={{ color: 'var(--app-text)' }}>
                         {editingAgent ? '编辑 Agent' : '创建新 Agent'}
                       </h4>
-                      <Button variant="text" onClick={resetForm}>取消</Button>
+                      <Button variant="glass" className="glisse-text-button" onClick={resetForm}>取消</Button>
                     </div>
                     
                     <div className="space-y-4">
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                          名称 <span style={{ color: 'var(--td-error-color)' }}>*</span>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                          名称 <span style={{ color: 'var(--app-danger)' }}>*</span>
                         </label>
                         <Input
                           value={formData.name}
-                          onChange={(v) => setFormData(prev => ({ ...prev, name: v as string }))}
+                          onValueChange={(v) => setFormData(prev => ({ ...prev, name: v as string }))}
                           placeholder="例如：代码助手"
                         />
                       </div>
 
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
                           描述
                         </label>
                         <Input
                           value={formData.description}
-                          onChange={(v) => setFormData(prev => ({ ...prev, description: v as string }))}
+                          onValueChange={(v) => setFormData(prev => ({ ...prev, description: v as string }))}
                           placeholder="简短描述这个 Agent 的用途"
                         />
                       </div>
 
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
                           图标和颜色
                         </label>
                         <div className="flex gap-4">
@@ -988,8 +984,8 @@ export function SettingsPage({
                                 className="w-9 h-9 rounded-lg flex items-center justify-center transition-all border-2"
                                 style={{
                                   backgroundColor: formData.icon === name ? formData.color : 'transparent',
-                                  color: formData.icon === name ? 'white' : 'var(--td-text-color-secondary)',
-                                  borderColor: formData.icon === name ? formData.color : 'var(--td-component-border)',
+                                  color: formData.icon === name ? 'white' : 'var(--app-text-muted)',
+                                  borderColor: formData.icon === name ? formData.color : 'var(--app-border)',
                                 }}
                                 onClick={() => setFormData(prev => ({ ...prev, icon: name }))}
                               >
@@ -1014,36 +1010,30 @@ export function SettingsPage({
                       </div>
 
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
                           权限模式
                         </label>
                         <Select
                           value={formData.permissionMode}
-                          onChange={(v) => setFormData(prev => ({ ...prev, permissionMode: v as PermissionMode }))}
+                          onValueChange={(v) =>
+                            setFormData(prev => ({ ...prev, permissionMode: v as PermissionMode }))
+                          }
                           style={{ width: '100%' }}
-                        >
-                          {PERMISSION_MODES.map(mode => (
-                            <Select.Option key={mode.value} value={mode.value} label={mode.label}>
-                              <div className="flex flex-col py-1">
-                                <span className="font-mono text-sm" style={{ color: 'var(--td-success-color)' }}>
-                                  {mode.label}
-                                </span>
-                                <span className="text-xs" style={{ color: 'var(--td-text-color-placeholder)' }}>
-                                  {mode.description}
-                                </span>
-                              </div>
-                            </Select.Option>
-                          ))}
-                        </Select>
+                          aria-label="权限模式"
+                          items={PERMISSION_MODES.map((mode) => ({
+                            value: mode.value,
+                            label: `${mode.label} — ${mode.description}`,
+                          }))}
+                        />
                       </div>
 
                       <div>
-                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                          系统提示词 <span style={{ color: 'var(--td-error-color)' }}>*</span>
+                        <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                          系统提示词 <span style={{ color: 'var(--app-danger)' }}>*</span>
                         </label>
                         <Textarea
                           value={formData.systemPrompt}
-                          onChange={(v) => setFormData(prev => ({ ...prev, systemPrompt: v as string }))}
+                          onValueChange={(v) => setFormData(prev => ({ ...prev, systemPrompt: v as string }))}
                           placeholder="定义 Agent 的行为和能力..."
                           autosize={{ minRows: 4, maxRows: 8 }}
                         />
@@ -1051,8 +1041,8 @@ export function SettingsPage({
                     </div>
                     
                     <div className="flex justify-end gap-2 pt-2">
-                      <Button variant="outline" onClick={resetForm}>取消</Button>
-                      <Button theme="primary" onClick={handleSave}>
+                      <Button variant="glass" onClick={resetForm}>取消</Button>
+                      <Button variant="filled" onClick={handleSave}>
                         {editingAgent ? '保存修改' : '创建 Agent'}
                       </Button>
                     </div>
@@ -1062,7 +1052,7 @@ export function SettingsPage({
                 <>
                   {/* 快速模板 */}
                   <div>
-                    <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--td-text-color-secondary)' }}>
+                    <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--app-text-muted)' }}>
                       快速创建
                     </h4>
                     <div className="grid grid-cols-2 gap-3">
@@ -1072,7 +1062,7 @@ export function SettingsPage({
                           <div 
                             key={template.name} 
                             className="p-3 rounded-lg cursor-pointer transition-all hover:shadow-md"
-                            style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                            style={{ backgroundColor: 'var(--app-component)' }}
                             onClick={() => handleUseTemplate(template)}
                           >
                             <div className="flex items-center gap-3">
@@ -1083,10 +1073,10 @@ export function SettingsPage({
                                 <Icon size={20} color="white" />
                               </div>
                               <div className="flex-1 min-w-0">
-                                <div className="font-medium truncate" style={{ color: 'var(--td-text-color-primary)' }}>
+                                <div className="font-medium truncate" style={{ color: 'var(--app-text)' }}>
                                   {template.name}
                                 </div>
-                                <div className="text-xs truncate" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                                <div className="text-xs truncate" style={{ color: 'var(--app-text-placeholder)' }}>
                                   {template.description}
                                 </div>
                               </div>
@@ -1098,10 +1088,10 @@ export function SettingsPage({
                   </div>
 
                   {/* 自定义创建按钮 */}
-                  <Button 
-                    icon={<AddIcon />} 
-                    variant="dashed" 
-                    block 
+                  <Button
+                    icon={<AddIcon size={16} />}
+                    variant="glass"
+                    style={{ width: '100%' }}
                     onClick={() => setIsCreating(true)}
                   >
                     从头创建 Agent
@@ -1110,7 +1100,7 @@ export function SettingsPage({
                   {/* 已有的自定义 Agent */}
                   {customAgents.length > 0 && (
                     <div>
-                      <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--td-text-color-secondary)' }}>
+                      <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--app-text-muted)' }}>
                         我的 Agent ({customAgents.length})
                       </h4>
                       <div className="space-y-2">
@@ -1120,7 +1110,7 @@ export function SettingsPage({
                             <div 
                               key={agent.id} 
                               className="p-3 rounded-lg"
-                              style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                              style={{ backgroundColor: 'var(--app-component)' }}
                             >
                               <div className="flex items-center gap-3">
                                 <div 
@@ -1130,19 +1120,19 @@ export function SettingsPage({
                                   <Icon size={20} color="white" />
                                 </div>
                                 <div className="flex-1 min-w-0">
-                                  <div className="font-medium" style={{ color: 'var(--td-text-color-primary)' }}>
+                                  <div className="font-medium" style={{ color: 'var(--app-text)' }}>
                                     {agent.name}
                                   </div>
-                                  <div className="text-xs truncate" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                                  <div className="text-xs truncate" style={{ color: 'var(--app-text-placeholder)' }}>
                                     {agent.description || agent.systemPrompt.slice(0, 50) + '...'}
                                   </div>
                                 </div>
                                 <div className="flex gap-1">
                                   <Tooltip content="编辑">
                                     <Button 
-                                      variant="text" 
-                                      shape="circle" 
-                                      size="small"
+                                      variant="glass" className="glisse-text-button" 
+                                       
+                                      size="sm"
                                       icon={<EditIcon />}
                                       onClick={() => handleEdit(agent)}
                                     />
@@ -1152,9 +1142,9 @@ export function SettingsPage({
                                     onConfirm={() => handleDelete(agent.id)}
                                   >
                                     <Button 
-                                      variant="text" 
-                                      shape="circle" 
-                                      size="small"
+                                      variant="glass" className="glisse-text-button" 
+                                       
+                                      size="sm"
                                       icon={<DeleteIcon />}
                                     />
                                   </Popconfirm>
@@ -1174,7 +1164,7 @@ export function SettingsPage({
         <div 
           style={{ 
             height: '1px', 
-            backgroundColor: 'var(--td-component-border)' 
+            backgroundColor: 'var(--app-border)' 
           }} 
         />
 
@@ -1184,19 +1174,19 @@ export function SettingsPage({
             <div>
               <h2 
                 className="text-lg font-medium"
-                style={{ color: 'var(--td-text-color-primary)' }}
+                style={{ color: 'var(--app-text)' }}
               >
                 数据库管理
               </h2>
               <p 
                 className="text-sm mt-1"
-                style={{ color: 'var(--td-text-color-secondary)' }}
+                style={{ color: 'var(--app-text-muted)' }}
               >
                 查看数据库状态和管理数据
               </p>
             </div>
             <Button 
-              variant="text" 
+              variant="glass" className="glisse-text-button" 
               icon={<RefreshIcon />}
               onClick={fetchDbStats}
               loading={dbStatsLoading}
@@ -1211,68 +1201,68 @@ export function SettingsPage({
               <div className="grid grid-cols-4 gap-3">
                 <div 
                   className="p-4 rounded-lg text-center"
-                  style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                  style={{ backgroundColor: 'var(--app-component)' }}
                 >
                   <div 
                     className="text-2xl font-semibold"
-                    style={{ color: 'var(--td-brand-color)' }}
+                    style={{ color: 'var(--app-accent)' }}
                   >
                     {dbStats.sessions}
                   </div>
                   <div 
                     className="text-xs mt-1"
-                    style={{ color: 'var(--td-text-color-placeholder)' }}
+                    style={{ color: 'var(--app-text-placeholder)' }}
                   >
                     会话
                   </div>
                 </div>
                 <div 
                   className="p-4 rounded-lg text-center"
-                  style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                  style={{ backgroundColor: 'var(--app-component)' }}
                 >
                   <div 
                     className="text-2xl font-semibold"
-                    style={{ color: 'var(--td-brand-color)' }}
+                    style={{ color: 'var(--app-accent)' }}
                   >
                     {dbStats.messages}
                   </div>
                   <div 
                     className="text-xs mt-1"
-                    style={{ color: 'var(--td-text-color-placeholder)' }}
+                    style={{ color: 'var(--app-text-placeholder)' }}
                   >
                     消息
                   </div>
                 </div>
                 <div 
                   className="p-4 rounded-lg text-center"
-                  style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                  style={{ backgroundColor: 'var(--app-component)' }}
                 >
                   <div 
                     className="text-2xl font-semibold"
-                    style={{ color: 'var(--td-brand-color)' }}
+                    style={{ color: 'var(--app-accent)' }}
                   >
                     {dbStats.customModels}
                   </div>
                   <div 
                     className="text-xs mt-1"
-                    style={{ color: 'var(--td-text-color-placeholder)' }}
+                    style={{ color: 'var(--app-text-placeholder)' }}
                   >
                     自定义模型
                   </div>
                 </div>
                 <div 
                   className="p-4 rounded-lg text-center"
-                  style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                  style={{ backgroundColor: 'var(--app-component)' }}
                 >
                   <div 
                     className="text-2xl font-semibold"
-                    style={{ color: 'var(--td-brand-color)' }}
+                    style={{ color: 'var(--app-accent)' }}
                   >
                     {dbStats.dbSizeKB >= 1024 ? `${(dbStats.dbSizeKB / 1024).toFixed(1)}M` : `${dbStats.dbSizeKB}K`}
                   </div>
                   <div 
                     className="text-xs mt-1"
-                    style={{ color: 'var(--td-text-color-placeholder)' }}
+                    style={{ color: 'var(--app-text-placeholder)' }}
                   >
                     文件大小
                   </div>
@@ -1282,28 +1272,28 @@ export function SettingsPage({
               {/* 表信息 */}
               <div 
                 className="p-3 rounded-lg"
-                style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+                style={{ backgroundColor: 'var(--app-component)' }}
               >
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span 
                       className="text-sm font-medium"
-                      style={{ color: 'var(--td-text-color-primary)' }}
+                      style={{ color: 'var(--app-text)' }}
                     >
                       数据表
                     </span>
                     <span 
                       className="text-xs font-mono"
-                      style={{ color: 'var(--td-text-color-placeholder)' }}
+                      style={{ color: 'var(--app-text-placeholder)' }}
                     >
                       ({dbStats.tables.length})
                     </span>
                   </div>
                   <div className="flex gap-1.5">
                     {dbStats.tables.map(table => (
-                      <Tag 
-                        key={table} 
-                        size="small" 
+                      <Tag
+                        key={table}
+                        size="small"
                         variant="outline"
                         style={{ fontSize: '10px' }}
                       >
@@ -1318,21 +1308,21 @@ export function SettingsPage({
               <div 
                 className="p-4 rounded-lg border"
                 style={{ 
-                  backgroundColor: 'var(--td-bg-color-container)',
-                  borderColor: 'var(--td-error-color-border, #fde2e2)'
+                  backgroundColor: 'var(--app-surface)',
+                  borderColor: 'var(--app-danger-border, #fde2e2)'
                 }}
               >
                 <div className="flex items-center justify-between">
                   <div>
                     <div 
                       className="text-sm font-medium"
-                      style={{ color: 'var(--td-text-color-primary)' }}
+                      style={{ color: 'var(--app-text)' }}
                     >
                       清空数据库
                     </div>
                     <div 
                       className="text-xs mt-1"
-                      style={{ color: 'var(--td-text-color-placeholder)' }}
+                      style={{ color: 'var(--app-text-placeholder)' }}
                     >
                       删除所有会话、消息和自定义模型配置，此操作不可恢复
                     </div>
@@ -1342,9 +1332,9 @@ export function SettingsPage({
                     onConfirm={handleClearDb}
                   >
                     <Button 
-                      theme="danger"
-                      variant="outline"
-                      size="small"
+                      destructive
+                      variant="glass"
+                      size="sm"
                       icon={<DeleteIcon />}
                     >
                       清空
@@ -1355,7 +1345,7 @@ export function SettingsPage({
             </div>
           ) : (
             <Button 
-              variant="outline" 
+              variant="glass" 
               onClick={fetchDbStats}
               loading={dbStatsLoading}
             >

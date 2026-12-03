@@ -1,20 +1,10 @@
 import { useState } from 'react';
-import {
-  Dialog,
-  Input,
-  Textarea,
-  Button,
-  Card,
-  Tooltip,
-  Popconfirm,
-  MessagePlugin
-} from 'tdesign-react';
-import { 
-  AddIcon, 
-  EditIcon, 
-  DeleteIcon,
-  CheckIcon
-} from 'tdesign-icons-react';
+import { Button, Dialog, Glass, Input } from 'glisse';
+import { AddIcon, EditIcon, DeleteIcon, CheckIcon } from '../utils/icons';
+import { Tooltip } from './ui/Tooltip';
+import { Popconfirm } from './ui/Popconfirm';
+import { Textarea } from './ui/Textarea';
+import { toast } from './ui/Toast';
 import { Bot, Sparkles, Code, FileText, Globe, Lightbulb } from 'lucide-react';
 import { CustomAgent, PermissionMode } from '../types';
 
@@ -120,21 +110,21 @@ export function AgentConfigDialog({
 
   const handleSave = () => {
     if (!formData.name.trim() || !formData.systemPrompt.trim()) {
-      MessagePlugin.warning('请填写名称和系统提示词');
+      toast.warning('请填写名称和系统提示词');
       return;
     }
 
     try {
       if (editingAgent) {
         onUpdate(editingAgent.id, formData);
-        MessagePlugin.success('Agent 已更新');
+        toast.success('Agent 已更新');
       } else {
         onAdd(formData);
-        MessagePlugin.success('Agent 已创建');
+        toast.success('Agent 已创建');
       }
       resetForm();
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '操作失败，请重试');
+      toast.error(error?.message || '操作失败，请重试');
     }
   };
 
@@ -150,9 +140,9 @@ export function AgentConfigDialog({
   const handleDelete = (id: string) => {
     try {
       onDelete(id);
-      MessagePlugin.success('Agent 已删除');
+      toast.success('Agent 已删除');
     } catch (error: any) {
-      MessagePlugin.error(error?.message || '删除失败，请重试');
+      toast.error(error?.message || '删除失败，请重试');
     }
   };
 
@@ -165,50 +155,54 @@ export function AgentConfigDialog({
 
   return (
     <Dialog
-      visible={visible}
-      onClose={() => { resetForm(); onClose(); }}
-      header="Agent 配置"
-      width={700}
-      footer={null}
-      closeOnOverlayClick={false}
+      open={visible}
+      title="Agent 配置"
+      dismissible={false}
+      onOpenChange={(open) => {
+        if (!open) {
+          resetForm();
+          onClose();
+        }
+      }}
+      style={{ width: 700 }}
     >
       <div className="space-y-6">
         {/* 创建/编辑表单 */}
         {isCreating ? (
-          <Card bordered className="p-4">
+          <Glass className="p-4">
             <div className="space-y-4">
               <div className="flex justify-between items-center mb-4">
-                <h4 className="text-base font-medium" style={{ color: 'var(--td-text-color-primary)' }}>
+                <h4 className="text-base font-medium" style={{ color: 'var(--app-text)' }}>
                   {editingAgent ? '编辑 Agent' : '创建新 Agent'}
                 </h4>
-                <Button variant="text" onClick={resetForm}>取消</Button>
+                <Button variant="glass" className="glisse-text-button" onClick={resetForm}>取消</Button>
               </div>
               
               <div className="space-y-4">
                 <div>
-                  <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                    名称 <span style={{ color: 'var(--td-error-color)' }}>*</span>
+                  <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                    名称 <span style={{ color: 'var(--app-danger)' }}>*</span>
                   </label>
                   <Input
                     value={formData.name}
-                    onChange={(v) => setFormData(prev => ({ ...prev, name: v as string }))}
+                    onValueChange={(v) => setFormData(prev => ({ ...prev, name: v as string }))}
                     placeholder="例如：代码助手"
                   />
                 </div>
 
                 <div>
-                  <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+                  <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
                     描述
                   </label>
                   <Input
                     value={formData.description}
-                    onChange={(v) => setFormData(prev => ({ ...prev, description: v as string }))}
+                    onValueChange={(v) => setFormData(prev => ({ ...prev, description: v as string }))}
                     placeholder="简短描述这个 Agent 的用途"
                   />
                 </div>
 
                 <div>
-                  <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
+                  <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
                     图标和颜色
                   </label>
                   <div className="flex gap-4">
@@ -219,8 +213,8 @@ export function AgentConfigDialog({
                           type="button"
                           className="w-9 h-9 rounded-lg flex items-center justify-center transition-all"
                           style={{
-                            backgroundColor: formData.icon === name ? formData.color : 'var(--td-bg-color-component)',
-                            color: formData.icon === name ? 'white' : 'var(--td-text-color-secondary)',
+                            backgroundColor: formData.icon === name ? formData.color : 'var(--app-component)',
+                            color: formData.icon === name ? 'white' : 'var(--app-text-muted)',
                           }}
                           onClick={() => setFormData(prev => ({ ...prev, icon: name }))}
                         >
@@ -245,12 +239,12 @@ export function AgentConfigDialog({
                 </div>
 
                 <div>
-                  <label className="text-sm font-medium block mb-1" style={{ color: 'var(--td-text-color-secondary)' }}>
-                    系统提示词 <span style={{ color: 'var(--td-error-color)' }}>*</span>
+                  <label className="text-sm font-medium block mb-1" style={{ color: 'var(--app-text-muted)' }}>
+                    系统提示词 <span style={{ color: 'var(--app-danger)' }}>*</span>
                   </label>
                   <Textarea
                     value={formData.systemPrompt}
-                    onChange={(v) => setFormData(prev => ({ ...prev, systemPrompt: v as string }))}
+                    onValueChange={(v) => setFormData(prev => ({ ...prev, systemPrompt: v as string }))}
                     placeholder="定义 Agent 的行为和能力..."
                     autosize={{ minRows: 4, maxRows: 8 }}
                   />
@@ -258,30 +252,37 @@ export function AgentConfigDialog({
               </div>
               
               <div className="flex justify-end gap-2 pt-2">
-                <Button variant="outline" onClick={resetForm}>取消</Button>
-                <Button theme="primary" onClick={handleSave}>
+                <Button variant="glass" onClick={resetForm}>取消</Button>
+                <Button variant="filled" onClick={handleSave}>
                   {editingAgent ? '保存修改' : '创建 Agent'}
                 </Button>
               </div>
             </div>
-          </Card>
+          </Glass>
         ) : (
           <>
             {/* 快速模板 */}
             <div>
-              <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--td-text-color-secondary)' }}>
+              <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--app-text-muted)' }}>
                 快速创建
               </h4>
               <div className="grid grid-cols-2 gap-3">
                 {PRESET_TEMPLATES.map(template => {
                   const Icon = getIconComponent(template.icon);
                   return (
-                    <Card
+                    <Glass
                       key={template.name}
-                      bordered
-                      hoverShadow
+                      interactive
+                      role="button"
+                      tabIndex={0}
                       className="cursor-pointer transition-all"
-                      {...({ onClick: () => handleUseTemplate(template) } as any)}
+                      onClick={() => handleUseTemplate(template)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' || event.key === ' ') {
+                          event.preventDefault();
+                          handleUseTemplate(template);
+                        }
+                      }}
                     >
                       <div className="flex items-center gap-3 p-2">
                         <div 
@@ -291,25 +292,25 @@ export function AgentConfigDialog({
                           <Icon size={20} color="white" />
                         </div>
                         <div className="flex-1 min-w-0">
-                          <div className="font-medium truncate" style={{ color: 'var(--td-text-color-primary)' }}>
+                          <div className="font-medium truncate" style={{ color: 'var(--app-text)' }}>
                             {template.name}
                           </div>
-                          <div className="text-xs truncate" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                          <div className="text-xs truncate" style={{ color: 'var(--app-text-placeholder)' }}>
                             {template.description}
                           </div>
                         </div>
                       </div>
-                    </Card>
+                    </Glass>
                   );
                 })}
               </div>
             </div>
 
             {/* 自定义创建按钮 */}
-            <Button 
-              icon={<AddIcon />} 
-              variant="dashed" 
-              block 
+            <Button
+              icon={<AddIcon size={16} />}
+              variant="glass"
+              style={{ width: '100%' }}
               onClick={() => setIsCreating(true)}
             >
               从头创建 Agent
@@ -318,14 +319,14 @@ export function AgentConfigDialog({
             {/* 已有的自定义 Agent */}
             {customAgents.length > 0 && (
               <div>
-                <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--td-text-color-secondary)' }}>
+                <h4 className="text-sm font-medium mb-3" style={{ color: 'var(--app-text-muted)' }}>
                   我的 Agent ({customAgents.length})
                 </h4>
                 <div className="space-y-2">
                   {customAgents.map(agent => {
                     const Icon = getIconComponent(agent.icon || 'Bot');
                     return (
-                      <Card key={agent.id} bordered className="p-3">
+                      <Glass key={agent.id} className="p-3">
                         <div className="flex items-center gap-3">
                           <div 
                             className="w-10 h-10 rounded-lg flex items-center justify-center flex-shrink-0"
@@ -334,19 +335,19 @@ export function AgentConfigDialog({
                             <Icon size={20} color="white" />
                           </div>
                           <div className="flex-1 min-w-0">
-                            <div className="font-medium" style={{ color: 'var(--td-text-color-primary)' }}>
+                            <div className="font-medium" style={{ color: 'var(--app-text)' }}>
                               {agent.name}
                             </div>
-                            <div className="text-xs truncate" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                            <div className="text-xs truncate" style={{ color: 'var(--app-text-placeholder)' }}>
                               {agent.description || agent.systemPrompt.slice(0, 50) + '...'}
                             </div>
                           </div>
                           <div className="flex gap-1">
                             <Tooltip content="编辑">
                               <Button 
-                                variant="text" 
-                                shape="circle" 
-                                size="small"
+                                variant="glass" className="glisse-text-button" 
+                                 
+                                size="sm"
                                 icon={<EditIcon />}
                                 onClick={() => handleEdit(agent)}
                               />
@@ -356,15 +357,15 @@ export function AgentConfigDialog({
                               onConfirm={() => handleDelete(agent.id)}
                             >
                               <Button 
-                                variant="text" 
-                                shape="circle" 
-                                size="small"
+                                variant="glass" className="glisse-text-button" 
+                                 
+                                size="sm"
                                 icon={<DeleteIcon />}
                               />
                             </Popconfirm>
                           </div>
                         </div>
-                      </Card>
+                      </Glass>
                     );
                   })}
                 </div>

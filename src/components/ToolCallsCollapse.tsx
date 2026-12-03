@@ -1,11 +1,11 @@
 import { useState, useEffect, useMemo } from 'react';
-import { Loading } from 'tdesign-react';
+import { Spinner } from 'glisse';
 import {
   ChevronDownIcon,
   ChevronUpIcon,
   CheckCircleFilledIcon,
   CloseCircleFilledIcon,
-} from 'tdesign-icons-react';
+} from '../utils/icons';
 import { 
   Terminal, 
   Sparkles, 
@@ -37,11 +37,11 @@ const getToolIcon = (toolName: string) => {
   
   // Skill 技能调用
   if (name === 'skill') {
-    return { icon: Sparkles, color: 'var(--td-warning-color)' };
+    return { icon: Sparkles, color: 'var(--app-warning)' };
   }
   // Bash 命令执行
   if (name === 'bash') {
-    return { icon: Terminal, color: 'var(--td-text-color-secondary)' };
+    return { icon: Terminal, color: 'var(--app-text-muted)' };
   }
   // Web 搜索
   if (name === 'websearch') {
@@ -85,7 +85,7 @@ const getToolIcon = (toolName: string) => {
   }
   
   // 默认图标
-  return { icon: Wrench, color: 'var(--td-text-color-secondary)' };
+  return { icon: Wrench, color: 'var(--app-text-muted)' };
 };
 
 // 获取工具类型标识（用于汇总显示）
@@ -199,26 +199,26 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
         <div
           key={tool.id}
           className="rounded-lg overflow-hidden transition-all"
-          style={{ backgroundColor: 'var(--td-bg-color-secondarycontainer)' }}
+          style={{ backgroundColor: 'var(--app-surface-muted)' }}
         >
           <div className="flex items-center gap-2 px-3 py-2">
             {isRunning ? (
-              <Loading size="small" />
+              <Spinner size="sm" aria-label="加载中" />
             ) : isCompleted && !isError ? (
-              <CheckCircleFilledIcon style={{ color: 'var(--td-success-color)' }} />
+              <CheckCircleFilledIcon style={{ color: 'var(--app-success)' }} />
             ) : (
-              <CloseCircleFilledIcon style={{ color: 'var(--td-error-color)' }} />
+              <CloseCircleFilledIcon style={{ color: 'var(--app-danger)' }} />
             )}
             <ToolIcon size={16} style={{ color: iconColor }} />
             <span
               className="flex-1 text-sm font-medium"
-              style={{ color: 'var(--td-text-color-primary)' }}
+              style={{ color: 'var(--app-text)' }}
             >
-              使用 <span style={{ color: 'var(--td-brand-color)' }}>{skillName}</span> 技能
+              使用 <span style={{ color: 'var(--app-accent)' }}>{skillName}</span> 技能
             </span>
             <span
               className="text-xs"
-              style={{ color: 'var(--td-text-color-placeholder)' }}
+              style={{ color: 'var(--app-text-placeholder)' }}
             >
               {isRunning ? '执行中...' : isError ? '失败' : '完成'}
             </span>
@@ -228,9 +228,9 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs whitespace-pre-wrap break-all max-h-24 overflow-y-auto border-t"
               style={{
-                color: 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
               {String(skillArgs).length > 300 ? String(skillArgs).slice(0, 300) + '...' : String(skillArgs)}
@@ -241,12 +241,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto border-t"
               style={{
-                color: isError ? 'var(--td-error-color)' : 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: isError ? 'var(--app-danger)' : 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
-              <span style={{ color: 'var(--td-text-color-placeholder)' }}>{isError ? '错误: ' : '结果: '}</span>
+              <span style={{ color: 'var(--app-text-placeholder)' }}>{isError ? '错误: ' : '结果: '}</span>
               {tool.result.length > 500 ? tool.result.slice(0, 500) + '...' : tool.result}
             </div>
           )}
@@ -264,37 +264,37 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
         <div
           key={tool.id}
           className="rounded-lg overflow-hidden transition-all"
-          style={{ backgroundColor: 'var(--td-bg-color-secondarycontainer)' }}
+          style={{ backgroundColor: 'var(--app-surface-muted)' }}
         >
           <div 
             className="flex items-center gap-2 px-3 py-2 cursor-pointer"
             onClick={() => toggleToolExpanded(tool.id)}
           >
             {isRunning ? (
-              <Loading size="small" />
+              <Spinner size="sm" aria-label="加载中" />
             ) : isCompleted && !isError ? (
-              <CheckCircleFilledIcon style={{ color: 'var(--td-success-color)' }} />
+              <CheckCircleFilledIcon style={{ color: 'var(--app-success)' }} />
             ) : (
-              <CloseCircleFilledIcon style={{ color: 'var(--td-error-color)' }} />
+              <CloseCircleFilledIcon style={{ color: 'var(--app-danger)' }} />
             )}
             <ToolIcon size={16} style={{ color: iconColor }} />
             <span
               className="flex-1 text-sm font-medium truncate"
-              style={{ color: 'var(--td-text-color-primary)' }}
+              style={{ color: 'var(--app-text)' }}
             >
               {description || '执行命令'}
             </span>
             <span
               className="text-xs"
-              style={{ color: 'var(--td-text-color-placeholder)' }}
+              style={{ color: 'var(--app-text-placeholder)' }}
             >
               {isRunning ? '执行中...' : isError ? '失败' : '完成'}
             </span>
             {command && (
               toolExpanded ? (
-                <ChevronUpIcon size={14} style={{ color: 'var(--td-text-color-placeholder)' }} />
+                <ChevronUpIcon size={14} style={{ color: 'var(--app-text-placeholder)' }} />
               ) : (
-                <ChevronDownIcon size={14} style={{ color: 'var(--td-text-color-placeholder)' }} />
+                <ChevronDownIcon size={14} style={{ color: 'var(--app-text-placeholder)' }} />
               )
             )}
           </div>
@@ -303,12 +303,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto border-t"
               style={{
-                color: 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
-              <span style={{ color: 'var(--td-text-color-placeholder)' }}>$ </span>
+              <span style={{ color: 'var(--app-text-placeholder)' }}>$ </span>
               {command.length > 500 ? command.slice(0, 500) + '...' : command}
             </div>
           )}
@@ -317,12 +317,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto border-t"
               style={{
-                color: isError ? 'var(--td-error-color)' : 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: isError ? 'var(--app-danger)' : 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
-              <span style={{ color: 'var(--td-text-color-placeholder)' }}>{isError ? '错误: ' : '输出: '}</span>
+              <span style={{ color: 'var(--app-text-placeholder)' }}>{isError ? '错误: ' : '输出: '}</span>
               {tool.result.length > 500 ? tool.result.slice(0, 500) + '...' : tool.result}
             </div>
           )}
@@ -339,26 +339,26 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
         <div
           key={tool.id}
           className="rounded-lg overflow-hidden transition-all"
-          style={{ backgroundColor: 'var(--td-bg-color-secondarycontainer)' }}
+          style={{ backgroundColor: 'var(--app-surface-muted)' }}
         >
           <div className="flex items-center gap-2 px-3 py-2">
             {isRunning ? (
-              <Loading size="small" />
+              <Spinner size="sm" aria-label="加载中" />
             ) : isCompleted && !isError ? (
-              <CheckCircleFilledIcon style={{ color: 'var(--td-success-color)' }} />
+              <CheckCircleFilledIcon style={{ color: 'var(--app-success)' }} />
             ) : (
-              <CloseCircleFilledIcon style={{ color: 'var(--td-error-color)' }} />
+              <CloseCircleFilledIcon style={{ color: 'var(--app-danger)' }} />
             )}
             <ToolIcon size={16} style={{ color: iconColor }} />
             <span
               className="flex-1 text-sm font-medium"
-              style={{ color: 'var(--td-text-color-primary)' }}
+              style={{ color: 'var(--app-text)' }}
             >
               搜索: <span style={{ color: '#1890ff' }}>{query || '...'}</span>
             </span>
             <span
               className="text-xs"
-              style={{ color: 'var(--td-text-color-placeholder)' }}
+              style={{ color: 'var(--app-text-placeholder)' }}
             >
               {isRunning ? '搜索中...' : isError ? '失败' : '完成'}
             </span>
@@ -368,12 +368,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto border-t"
               style={{
-                color: isError ? 'var(--td-error-color)' : 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: isError ? 'var(--app-danger)' : 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
-              <span style={{ color: 'var(--td-text-color-placeholder)' }}>{isError ? '错误: ' : '结果: '}</span>
+              <span style={{ color: 'var(--app-text-placeholder)' }}>{isError ? '错误: ' : '结果: '}</span>
               {tool.result.length > 500 ? tool.result.slice(0, 500) + '...' : tool.result}
             </div>
           )}
@@ -391,37 +391,37 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
         <div
           key={tool.id}
           className="rounded-lg overflow-hidden transition-all"
-          style={{ backgroundColor: 'var(--td-bg-color-secondarycontainer)' }}
+          style={{ backgroundColor: 'var(--app-surface-muted)' }}
         >
           <div 
             className="flex items-center gap-2 px-3 py-2 cursor-pointer"
             onClick={() => toggleToolExpanded(tool.id)}
           >
             {isRunning ? (
-              <Loading size="small" />
+              <Spinner size="sm" aria-label="加载中" />
             ) : isCompleted && !isError ? (
-              <CheckCircleFilledIcon style={{ color: 'var(--td-success-color)' }} />
+              <CheckCircleFilledIcon style={{ color: 'var(--app-success)' }} />
             ) : (
-              <CloseCircleFilledIcon style={{ color: 'var(--td-error-color)' }} />
+              <CloseCircleFilledIcon style={{ color: 'var(--app-danger)' }} />
             )}
             <ToolIcon size={16} style={{ color: iconColor }} />
             <span
               className="flex-1 text-sm font-medium truncate"
-              style={{ color: 'var(--td-text-color-primary)' }}
+              style={{ color: 'var(--app-text)' }}
             >
               {prompt}
             </span>
             <span
               className="text-xs"
-              style={{ color: 'var(--td-text-color-placeholder)' }}
+              style={{ color: 'var(--app-text-placeholder)' }}
             >
               {isRunning ? '获取中...' : isError ? '失败' : '完成'}
             </span>
             {url && (
               toolExpanded ? (
-                <ChevronUpIcon size={14} style={{ color: 'var(--td-text-color-placeholder)' }} />
+                <ChevronUpIcon size={14} style={{ color: 'var(--app-text-placeholder)' }} />
               ) : (
-                <ChevronDownIcon size={14} style={{ color: 'var(--td-text-color-placeholder)' }} />
+                <ChevronDownIcon size={14} style={{ color: 'var(--app-text-placeholder)' }} />
               )
             )}
           </div>
@@ -431,12 +431,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all border-t"
               style={{
-                color: 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
-              <span style={{ color: 'var(--td-text-color-placeholder)' }}>URL: </span>
+              <span style={{ color: 'var(--app-text-placeholder)' }}>URL: </span>
               {url}
             </div>
           )}
@@ -445,12 +445,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto border-t"
               style={{
-                color: isError ? 'var(--td-error-color)' : 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: isError ? 'var(--app-danger)' : 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
-              <span style={{ color: 'var(--td-text-color-placeholder)' }}>{isError ? '错误: ' : '内容: '}</span>
+              <span style={{ color: 'var(--app-text-placeholder)' }}>{isError ? '错误: ' : '内容: '}</span>
               {tool.result.length > 500 ? tool.result.slice(0, 500) + '...' : tool.result}
             </div>
           )}
@@ -470,38 +470,38 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
         <div
           key={tool.id}
           className="rounded-lg overflow-hidden transition-all"
-          style={{ backgroundColor: 'var(--td-bg-color-secondarycontainer)' }}
+          style={{ backgroundColor: 'var(--app-surface-muted)' }}
         >
           <div 
             className="flex items-center gap-2 px-3 py-2 cursor-pointer"
             onClick={() => toggleToolExpanded(tool.id)}
           >
             {isRunning ? (
-              <Loading size="small" />
+              <Spinner size="sm" aria-label="加载中" />
             ) : isCompleted && !isError ? (
-              <CheckCircleFilledIcon style={{ color: 'var(--td-success-color)' }} />
+              <CheckCircleFilledIcon style={{ color: 'var(--app-success)' }} />
             ) : (
-              <CloseCircleFilledIcon style={{ color: 'var(--td-error-color)' }} />
+              <CloseCircleFilledIcon style={{ color: 'var(--app-danger)' }} />
             )}
             <ToolIcon size={16} style={{ color: iconColor }} />
             <span
               className="flex-1 text-sm font-medium truncate"
-              style={{ color: 'var(--td-text-color-primary)' }}
+              style={{ color: 'var(--app-text)' }}
               title={filePath}
             >
               写入 <span style={{ color: '#fa8c16' }}>{fileName}</span>
             </span>
             <span
               className="text-xs"
-              style={{ color: 'var(--td-text-color-placeholder)' }}
+              style={{ color: 'var(--app-text-placeholder)' }}
             >
               {isRunning ? '写入中...' : isError ? '失败' : '完成'}
             </span>
             {content && (
               toolExpanded ? (
-                <ChevronUpIcon size={14} style={{ color: 'var(--td-text-color-placeholder)' }} />
+                <ChevronUpIcon size={14} style={{ color: 'var(--app-text-placeholder)' }} />
               ) : (
-                <ChevronDownIcon size={14} style={{ color: 'var(--td-text-color-placeholder)' }} />
+                <ChevronDownIcon size={14} style={{ color: 'var(--app-text-placeholder)' }} />
               )
             )}
           </div>
@@ -511,17 +511,17 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-48 overflow-y-auto border-t"
               style={{
-                color: 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
-              <div className="mb-2" style={{ color: 'var(--td-text-color-placeholder)' }}>
+              <div className="mb-2" style={{ color: 'var(--app-text-placeholder)' }}>
                 路径: {filePath}
               </div>
               {content && (
                 <div>
-                  <span style={{ color: 'var(--td-text-color-placeholder)' }}>内容:</span>
+                  <span style={{ color: 'var(--app-text-placeholder)' }}>内容:</span>
                   <pre className="mt-1 whitespace-pre-wrap">
                     {content.length > 1000 ? content.slice(0, 1000) + '...' : content}
                   </pre>
@@ -534,12 +534,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
             <div
               className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto border-t"
               style={{
-                color: isError ? 'var(--td-error-color)' : 'var(--td-text-color-secondary)',
-                borderColor: 'var(--td-component-stroke)',
-                backgroundColor: 'var(--td-bg-color-container)',
+                color: isError ? 'var(--app-danger)' : 'var(--app-text-muted)',
+                borderColor: 'var(--app-border)',
+                backgroundColor: 'var(--app-surface)',
               }}
             >
-              <span style={{ color: 'var(--td-text-color-placeholder)' }}>{isError ? '错误: ' : '结果: '}</span>
+              <span style={{ color: 'var(--app-text-placeholder)' }}>{isError ? '错误: ' : '结果: '}</span>
               {tool.result.length > 500 ? tool.result.slice(0, 500) + '...' : tool.result}
             </div>
           )}
@@ -563,26 +563,26 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
       <div
         key={tool.id}
         className="rounded-lg overflow-hidden transition-all"
-        style={{ backgroundColor: 'var(--td-bg-color-secondarycontainer)' }}
+        style={{ backgroundColor: 'var(--app-surface-muted)' }}
       >
         <div className="flex items-center gap-2 px-3 py-2">
           {isRunning ? (
-            <Loading size="small" />
+            <Spinner size="sm" aria-label="加载中" />
           ) : isCompleted && !isError ? (
-            <CheckCircleFilledIcon style={{ color: 'var(--td-success-color)' }} />
+            <CheckCircleFilledIcon style={{ color: 'var(--app-success)' }} />
           ) : (
-            <CloseCircleFilledIcon style={{ color: 'var(--td-error-color)' }} />
+            <CloseCircleFilledIcon style={{ color: 'var(--app-danger)' }} />
           )}
           <ToolIcon size={16} style={{ color: iconColor }} />
           <span
             className="flex-1 text-sm font-medium truncate"
-            style={{ color: 'var(--td-text-color-primary)' }}
+            style={{ color: 'var(--app-text)' }}
           >
             {tool.name}
           </span>
           <span
             className="text-xs"
-            style={{ color: 'var(--td-text-color-placeholder)' }}
+            style={{ color: 'var(--app-text-placeholder)' }}
           >
             {isRunning ? '执行中...' : isError ? '失败' : '完成'}
           </span>
@@ -592,12 +592,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
           <div
             className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-24 overflow-y-auto border-t"
             style={{
-              color: 'var(--td-text-color-secondary)',
-              borderColor: 'var(--td-component-stroke)',
-              backgroundColor: 'var(--td-bg-color-container)',
+              color: 'var(--app-text-muted)',
+              borderColor: 'var(--app-border)',
+              backgroundColor: 'var(--app-surface)',
             }}
           >
-            <span style={{ color: 'var(--td-text-color-placeholder)' }}>输入: </span>
+            <span style={{ color: 'var(--app-text-placeholder)' }}>输入: </span>
             {inputStr.length > 300 ? inputStr.slice(0, 300) + '...' : inputStr}
           </div>
         )}
@@ -606,12 +606,12 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
           <div
             className="px-3 py-2 text-xs font-mono whitespace-pre-wrap break-all max-h-32 overflow-y-auto border-t"
             style={{
-              color: isError ? 'var(--td-error-color)' : 'var(--td-text-color-secondary)',
-              borderColor: 'var(--td-component-stroke)',
-              backgroundColor: 'var(--td-bg-color-container)',
+              color: isError ? 'var(--app-danger)' : 'var(--app-text-muted)',
+              borderColor: 'var(--app-border)',
+              backgroundColor: 'var(--app-surface)',
             }}
           >
-            <span style={{ color: 'var(--td-text-color-placeholder)' }}>{isError ? '错误: ' : '结果: '}</span>
+            <span style={{ color: 'var(--app-text-placeholder)' }}>{isError ? '错误: ' : '结果: '}</span>
             {tool.result.length > 500 ? tool.result.slice(0, 500) + '...' : tool.result}
           </div>
         )}
@@ -623,33 +623,33 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
   const renderCollapseBar = () => (
     <div
       className="flex items-center justify-between px-3 py-2 rounded-lg cursor-pointer transition-all hover:opacity-80"
-      style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+      style={{ backgroundColor: 'var(--app-component)' }}
       onClick={() => setIsExpanded(!isExpanded)}
     >
       {/* 左侧：展开图标 + 状态图标 + 文字 + 数量 */}
       <div className="flex items-center gap-1.5">
         {isExpanded ? (
-          <ChevronUpIcon size={16} style={{ color: 'var(--td-text-color-secondary)' }} />
+          <ChevronUpIcon size={16} style={{ color: 'var(--app-text-muted)' }} />
         ) : (
-          <ChevronDownIcon size={16} style={{ color: 'var(--td-text-color-secondary)' }} />
+          <ChevronDownIcon size={16} style={{ color: 'var(--app-text-muted)' }} />
         )}
         {hasRunning ? (
-          <Loading size="small" />
+          <Spinner size="sm" aria-label="加载中" />
         ) : hasError ? (
-          <CloseCircleFilledIcon size={16} style={{ color: 'var(--td-error-color)' }} />
+          <CloseCircleFilledIcon size={16} style={{ color: 'var(--app-danger)' }} />
         ) : (
-          <CheckCircleFilledIcon size={16} style={{ color: 'var(--td-success-color)' }} />
+          <CheckCircleFilledIcon size={16} style={{ color: 'var(--app-success)' }} />
         )}
         <span
           className="text-sm"
-          style={{ color: 'var(--td-text-color-primary)' }}
+          style={{ color: 'var(--app-text)' }}
         >
           {hasRunning ? '执行中...' : isExpanded ? '收起步骤' : '查看步骤'}
         </span>
         {toolCalls.length > 1 && (
           <span
             className="text-xs"
-            style={{ color: 'var(--td-text-color-placeholder)' }}
+            style={{ color: 'var(--app-text-placeholder)' }}
           >
             ({toolCalls.length})
           </span>
@@ -662,14 +662,14 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
           <div 
             key={type} 
             className="flex items-center gap-0.5 px-1.5 py-0.5 rounded"
-            style={{ backgroundColor: 'var(--td-bg-color-secondarycontainer)' }}
+            style={{ backgroundColor: 'var(--app-surface-muted)' }}
             title={`${type} x${count}`}
           >
             <Icon size={12} style={{ color }} />
             {count > 1 && (
               <span 
                 className="text-xs"
-                style={{ color: 'var(--td-text-color-placeholder)', fontSize: '10px' }}
+                style={{ color: 'var(--app-text-placeholder)', fontSize: '10px' }}
               >
                 {count}
               </span>
@@ -692,15 +692,15 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
         {previousCount > 0 && (
           <div
             className="flex items-center justify-between gap-1.5 px-3 py-1.5 rounded-lg cursor-pointer transition-all hover:opacity-80"
-            style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+            style={{ backgroundColor: 'var(--app-component)' }}
             onClick={() => setIsExpanded(true)}
           >
             <div className="flex items-center gap-1.5">
-              <ChevronDownIcon size={14} style={{ color: 'var(--td-text-color-placeholder)' }} />
-              <CheckCircleFilledIcon size={14} style={{ color: 'var(--td-success-color)' }} />
+              <ChevronDownIcon size={14} style={{ color: 'var(--app-text-placeholder)' }} />
+              <CheckCircleFilledIcon size={14} style={{ color: 'var(--app-success)' }} />
               <span
                 className="text-xs"
-                style={{ color: 'var(--td-text-color-secondary)' }}
+                style={{ color: 'var(--app-text-muted)' }}
               >
                 {previousCount} 个步骤已完成
               </span>

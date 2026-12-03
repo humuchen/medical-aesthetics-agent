@@ -34,18 +34,18 @@ export function NewChatView({
           <div 
             className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4 shadow-lg mx-auto"
             style={{ 
-              background: 'linear-gradient(135deg, var(--td-brand-color), var(--td-brand-color-hover))'
+              background: 'linear-gradient(135deg, var(--app-accent), var(--app-accent-hover))'
             }}
           >
             <span className="text-3xl font-bold text-white">{APP_CONFIG.nameInitial}</span>
           </div>
           <h2 
             className="text-2xl font-semibold mb-2"
-            style={{ color: 'var(--td-text-color-primary)' }}
+            style={{ color: 'var(--app-text)' }}
           >
             {APP_CONFIG.name}
           </h2>
-          <p style={{ color: 'var(--td-text-color-secondary)' }}>
+          <p style={{ color: 'var(--app-text-muted)' }}>
             开始新对话
           </p>
         </div>
@@ -54,7 +54,7 @@ export function NewChatView({
         {selectedAgent && (
           <div 
             className="p-4 rounded-xl mb-6"
-            style={{ backgroundColor: 'var(--td-bg-color-component)' }}
+            style={{ backgroundColor: 'var(--app-component)' }}
           >
             <div className="flex items-center gap-2">
               {(() => {
@@ -68,11 +68,11 @@ export function NewChatView({
                       <Icon size={18} color="white" />
                     </div>
                     <div>
-                      <span className="text-sm font-medium block" style={{ color: 'var(--td-text-color-primary)' }}>
+                      <span className="text-sm font-medium block" style={{ color: 'var(--app-text)' }}>
                         {selectedAgent.name}
                       </span>
                       {selectedAgent.description && (
-                        <span className="text-xs" style={{ color: 'var(--td-text-color-placeholder)' }}>
+                        <span className="text-xs" style={{ color: 'var(--app-text-placeholder)' }}>
                           {selectedAgent.description}
                         </span>
                       )}
@@ -82,11 +82,11 @@ export function NewChatView({
               })()}
             </div>
             {newChatCwd && (
-              <div className="mt-2 text-xs font-mono truncate" style={{ color: 'var(--td-text-color-placeholder)' }}>
+              <div className="mt-2 text-xs font-mono truncate" style={{ color: 'var(--app-text-placeholder)' }}>
                 📁 {newChatCwd}
               </div>
             )}
-            <p className="text-xs mt-2" style={{ color: 'var(--td-text-color-placeholder)' }}>
+            <p className="text-xs mt-2" style={{ color: 'var(--app-text-placeholder)' }}>
               可在「设置 → 默认对话配置」中修改默认 Agent 和工作目录
             </p>
           </div>
@@ -95,7 +95,7 @@ export function NewChatView({
         {/* 示例提问 */}
         {onExampleClick && (
           <div className="mb-6">
-            <p className="text-sm font-medium mb-3" style={{ color: 'var(--td-text-color-primary)' }}>
+            <p className="text-sm font-medium mb-3" style={{ color: 'var(--app-text)' }}>
               试试这样问
             </p>
             <div className="grid grid-cols-2 gap-3">
@@ -103,8 +103,8 @@ export function NewChatView({
                 <button
                   key={idx}
                   onClick={() => onExampleClick(prompt)}
-                  className="text-left text-xs px-3 py-2.5 rounded-lg transition-all border border-transparent hover:border-[var(--td-brand-color)] line-clamp-2"
-                  style={{ backgroundColor: 'var(--td-bg-color-component)', color: 'var(--td-text-color-secondary)' }}
+                  className="text-left text-xs px-3 py-2.5 rounded-lg transition-all border border-transparent hover:border-[var(--app-accent)] line-clamp-2"
+                  style={{ backgroundColor: 'var(--app-component)', color: 'var(--app-text-muted)' }}
                   title={prompt}
                 >
                   {prompt}
@@ -115,7 +115,7 @@ export function NewChatView({
         )}
 
         {/* 提示文字 */}
-        <p className="text-center text-xs mt-6" style={{ color: 'var(--td-text-color-placeholder)' }}>
+        <p className="text-center text-xs mt-6" style={{ color: 'var(--app-text-placeholder)' }}>
           模型和权限模式可在输入框下方切换
         </p>
       </div>

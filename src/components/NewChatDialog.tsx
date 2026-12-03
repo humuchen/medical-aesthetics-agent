@@ -1,5 +1,5 @@
-import { useState, useEffect, useMemo } from 'react';
-import { Dialog, Select, Button } from 'tdesign-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Button, Combobox, Dialog } from 'glisse';
 import { CustomAgent, Model } from '../types';
 
 interface NewChatDialogProps {
@@ -24,28 +24,32 @@ export function NewChatDialog({
 }: NewChatDialogProps) {
   const [selectedModel, setSelectedModel] = useState(defaultModel);
 
-  // 计算有效的模型值
   const effectiveModel = useMemo(() => {
     if (models.length === 0) return '';
-    if (selectedModel && models.some(m => m.modelId === selectedModel)) {
+    if (selectedModel && models.some((model) => model.modelId === selectedModel)) {
       return selectedModel;
     }
-    if (defaultModel && models.some(m => m.modelId === defaultModel)) {
+    if (defaultModel && models.some((model) => model.modelId === defaultModel)) {
       return defaultModel;
     }
     return models[0]?.modelId || '';
   }, [selectedModel, defaultModel, models]);
 
   useEffect(() => {
-    if (models.length > 0) {
-      if (!selectedModel || !models.some(m => m.modelId === selectedModel)) {
-        const validModel = defaultModel && models.some(m => m.modelId === defaultModel)
+    if (models.length === 0) return;
+    if (!selectedModel || !models.some((model) => model.modelId === selectedModel)) {
+      const validModel =
+        defaultModel && models.some((model) => model.modelId === defaultModel)
           ? defaultModel
           : models[0]?.modelId || '';
-        setSelectedModel(validModel);
-      }
+      setSelectedModel(validModel);
     }
-  }, [defaultModel, models]);
+  }, [defaultModel, models, selectedModel]);
+
+  const modelItems = useMemo(
+    () => models.map((model) => ({ value: model.modelId, label: model.name })),
+    [models],
+  );
 
   const handleConfirm = () => {
     onConfirm(defaultAgentId, effectiveModel, defaultCwd || undefined);
@@ -59,41 +63,41 @@ export function NewChatDialog({
 
   return (
     <Dialog
-      visible={visible}
-      onClose={handleClose}
-      header="新建对话"
-      width={500}
-      confirmBtn={
-        <Button theme="primary" onClick={handleConfirm}>
-          开始对话
-        </Button>
+      open={visible}
+      title="新建对话"
+      actions={
+        <>
+          <Button onClick={handleClose}>取消</Button>
+          <Button variant="filled" onClick={handleConfirm} disabled={!effectiveModel}>
+            开始对话
+          </Button>
+        </>
       }
-      cancelBtn={
-        <Button variant="outline" onClick={handleClose}>
-          取消
-        </Button>
-      }
+      onOpenChange={(open) => {
+        if (!open) handleClose();
+      }}
+      style={{ width: 500 }}
     >
       <div className="space-y-5 py-2">
-        {/* 模型选择 */}
         <div>
-          <label className="block text-sm font-medium mb-2" style={{ color: 'var(--td-text-color-primary)' }}>
+          <label
+            className="block text-sm font-medium mb-2"
+            style={{ color: 'var(--app-text)' }}
+          >
             选择模型
           </label>
-          <Select
-            value={effectiveModel}
-            onChange={(v) => setSelectedModel(v as string)}
+          <Combobox
+            items={modelItems}
+            value={effectiveModel || null}
             placeholder="选择模型"
             style={{ width: '100%' }}
-            filterable
-          >
-            {models.map(model => (
-              <Select.Option key={model.modelId} value={model.modelId} label={model.name} />
-            ))}
-          </Select>
+            empty="无匹配模型"
+            aria-label="选择模型"
+            onValueChange={(value) => value && setSelectedModel(value)}
+          />
         </div>
 
-        <p className="text-xs" style={{ color: 'var(--td-text-color-placeholder)' }}>
+        <p className="text-xs" style={{ color: 'var(--app-text-placeholder)' }}>
           Agent 和工作目录请在「设置 → 默认对话配置」中修改
         </p>
       </div>

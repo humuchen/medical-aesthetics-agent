@@ -1,13 +1,13 @@
-import { Button } from 'tdesign-react';
-import { 
-  TerminalIcon, 
-  FileIcon, 
+import { Button } from 'glisse';
+import {
+  TerminalIcon,
+  FileIcon,
   FolderOpenIcon,
   SearchIcon,
   Code1Icon,
   EditIcon,
-  DeleteIcon
-} from 'tdesign-icons-react';
+  DeleteIcon,
+} from '../utils/icons';
 import { PermissionRequest } from '../types';
 
 interface InlinePermissionCardProps {
@@ -87,8 +87,8 @@ export function InlinePermissionCard({ request, onAllow, onDeny }: InlinePermiss
         <code 
           className="text-sm px-2.5 py-1 rounded-md font-mono truncate max-w-[400px]"
           style={{ 
-            backgroundColor: 'var(--td-bg-color-component)',
-            color: 'var(--td-text-color-primary)'
+            backgroundColor: 'var(--app-component)',
+            color: 'var(--app-text)'
           }}
           title={mainInfo}
         >
@@ -111,29 +111,22 @@ export function InlinePermissionCard({ request, onAllow, onDeny }: InlinePermiss
       
       {/* 操作按钮 */}
       <div className="flex items-center gap-2 ml-auto">
-        <Button 
-          size="small"
-          theme="danger"
-          variant="text"
+        <Button
+          size="sm"
+          variant="glass"
+          destructive
+          className="glisse-text-button"
           onClick={onDeny}
-          style={{ 
-            color: '#e34d59',
-            fontWeight: 500
-          }}
+          style={{ fontWeight: 500 }}
         >
           拒绝
         </Button>
-        <Button 
-          size="small"
-          theme="success"
-          variant="base"
+        <Button
+          size="sm"
+          variant="filled"
+          tint="#2ba471"
           onClick={onAllow}
-          style={{ 
-            backgroundColor: '#2ba471',
-            borderColor: '#2ba471',
-            color: 'white',
-            fontWeight: 500
-          }}
+          style={{ fontWeight: 500 }}
         >
           允许
         </Button>

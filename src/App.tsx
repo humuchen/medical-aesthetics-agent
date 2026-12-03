@@ -1,6 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, useNavigate, useParams, useLocation } from 'react-router-dom';
-import '@tdesign-react/chat/es/style/index.js';
 
 import { useAgents } from './hooks/useAgents';
 import { useTheme } from './hooks/useTheme';
@@ -14,6 +13,7 @@ import { Sidebar } from './components/Sidebar';
 import { Header } from './components/Header';
 import { SettingsPage } from './components/SettingsPage';
 import { ChatPage } from './pages/ChatPage';
+import { ToastViewport } from './components/ui/Toast';
 
 function App() {
   return (
@@ -190,10 +190,9 @@ function AppContent() {
   }, [fetchModels]);
 
   return (
-    <div 
-      className="flex h-screen w-screen"
-      style={{ backgroundColor: 'var(--td-bg-color-page)' }}
-    >
+    <div className="app-shell flex h-screen w-screen" style={{ backgroundColor: 'var(--app-bg)' }}>
+      <div className="app-backdrop" data-glisse-backdrop aria-hidden="true" />
+      <ToastViewport />
       {/* 侧边栏 */}
       <Sidebar
         sessions={sessions}
@@ -209,9 +208,9 @@ function AppContent() {
       />
 
       {/* 主内容区 */}
-      <main 
-        className="flex-1 flex flex-col min-w-0"
-        style={{ backgroundColor: 'var(--td-bg-color-page)' }}
+      <main
+        className="app-main flex-1 flex flex-col min-w-0"
+        style={{ backgroundColor: 'var(--app-bg)' }}
       >
         {/* 顶部栏 */}
         <Header

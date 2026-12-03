@@ -8,26 +8,26 @@ export default {
   theme: {
     extend: {
       colors: {
-        background: 'var(--td-bg-color-page)',
-        foreground: 'var(--td-text-color-primary)',
+        background: 'var(--app-bg)',
+        foreground: 'var(--app-text)',
         muted: {
-          DEFAULT: 'var(--td-bg-color-component)',
-          foreground: 'var(--td-text-color-secondary)',
+          DEFAULT: 'var(--app-component)',
+          foreground: 'var(--app-text-muted)',
         },
-        border: 'var(--td-component-stroke)',
-        input: 'var(--td-bg-color-component)',
+        border: 'var(--app-border)',
+        input: 'var(--app-component)',
         card: {
-          DEFAULT: 'var(--td-bg-color-container)',
-          foreground: 'var(--td-text-color-primary)',
+          DEFAULT: 'var(--app-surface)',
+          foreground: 'var(--app-text)',
         },
         accent: {
-          DEFAULT: 'var(--td-brand-color)',
-          foreground: 'var(--td-text-color-anti)',
-          light: 'var(--td-brand-color-light)',
+          DEFAULT: 'var(--app-accent)',
+          foreground: 'var(--app-text-inverse)',
+          light: 'var(--app-accent-soft)',
         },
         primary: {
-          DEFAULT: 'var(--td-text-color-primary)',
-          foreground: 'var(--td-bg-color-page)',
+          DEFAULT: 'var(--app-text)',
+          foreground: 'var(--app-bg)',
         }
       },
       borderRadius: {

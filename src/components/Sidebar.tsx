@@ -1,6 +1,7 @@
-import { Button, Tooltip } from 'tdesign-react';
-import { AddIcon, DeleteIcon, SettingIcon } from 'tdesign-icons-react';
+import { Button, Glass } from 'glisse';
 import { Bot } from 'lucide-react';
+import { AddIcon, DeleteIcon, SettingIcon } from '../utils/icons';
+import { Tooltip } from './ui/Tooltip';
 import { APP_CONFIG } from '../config';
 import { Session, Agent } from '../types';
 import { ICON_MAP } from '../utils/iconMap';
@@ -31,75 +32,61 @@ export function Sidebar({
   onOpenSettings,
 }: SidebarProps) {
   return (
-    <aside 
-      className="flex flex-col flex-shrink-0 transition-all duration-300 overflow-hidden"
-      style={{ 
-        width: sidebarOpen ? 260 : 0,
-        backgroundColor: 'var(--td-bg-color-container)'
-      }}
+    <Glass
+      role="complementary"
+      aria-label="会话列表"
+      className="app-sidebar flex h-full flex-col flex-shrink-0 transition-all duration-300 overflow-hidden"
+      style={{ width: sidebarOpen ? 260 : 0, borderRadius: 0 }}
     >
-      {/* Logo */}
       <div className="h-14 px-4 flex items-center flex-shrink-0">
         <div className="flex items-center gap-2.5">
-          <div 
+          <div
             className="w-8 h-8 rounded-lg flex items-center justify-center"
-            style={{ backgroundColor: 'var(--td-brand-color)' }}
+            style={{ backgroundColor: 'var(--app-accent)' }}
           >
             <span className="text-white text-sm font-bold">{APP_CONFIG.nameInitial}</span>
           </div>
-          <span 
-            className="text-lg font-semibold"
-            style={{ color: 'var(--td-text-color-primary)' }}
-          >
+          <span className="text-lg font-semibold" style={{ color: 'var(--app-text)' }}>
             {APP_CONFIG.name}
           </span>
         </div>
       </div>
 
-      {/* 新对话按钮 */}
       <div className="p-3">
-        <Button 
-          icon={<AddIcon />}
+        <Button
+          icon={<AddIcon size={16} />}
           onClick={onNewChat}
-          block
-          variant="outline"
+          variant="glass"
+          style={{ width: '100%' }}
         >
           新对话
         </Button>
       </div>
 
-      {/* 会话列表 */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
-        {sessions.map(session => {
+        {sessions.map((session) => {
           const sessionAgent = session.agentId ? getAgent(session.agentId) : getAgent('default');
           const AgentIcon = ICON_MAP[sessionAgent?.icon || 'Bot'] || Bot;
+          const isActive = session.id === currentSessionId && !isSettingsPage;
           return (
-            <div 
+            <div
               key={session.id}
               className="flex items-center gap-2.5 px-3 py-2.5 rounded-lg cursor-pointer transition-colors duration-200 group"
               style={{
-                backgroundColor: session.id === currentSessionId && !isSettingsPage
-                  ? 'var(--td-brand-color-light)' 
-                  : 'transparent',
-                color: session.id === currentSessionId && !isSettingsPage
-                  ? 'var(--td-brand-color)' 
-                  : 'var(--td-text-color-secondary)'
+                backgroundColor: isActive ? 'var(--app-accent-soft)' : 'transparent',
+                color: isActive ? 'var(--app-accent)' : 'var(--app-text-muted)',
               }}
               onClick={() => onSelectSession(session.id)}
-              onMouseEnter={(e) => {
-                if (session.id !== currentSessionId || isSettingsPage) {
-                  e.currentTarget.style.backgroundColor = 'var(--td-bg-color-component-hover)';
-                }
+              onMouseEnter={(event) => {
+                if (!isActive) event.currentTarget.style.backgroundColor = 'var(--app-component-hover)';
               }}
-              onMouseLeave={(e) => {
-                if (session.id !== currentSessionId || isSettingsPage) {
-                  e.currentTarget.style.backgroundColor = 'transparent';
-                }
+              onMouseLeave={(event) => {
+                if (!isActive) event.currentTarget.style.backgroundColor = 'transparent';
               }}
             >
-              <div 
+              <div
                 className="flex-shrink-0 w-5 h-5 rounded flex items-center justify-center"
-                style={{ backgroundColor: sessionAgent?.color || 'var(--td-brand-color)' }}
+                style={{ backgroundColor: sessionAgent?.color || 'var(--app-accent)' }}
               >
                 <AgentIcon size={12} color="white" />
               </div>
@@ -107,12 +94,12 @@ export function Sidebar({
               <Tooltip content="删除会话">
                 <Button
                   className="opacity-0 group-hover:opacity-100 transition-opacity"
-                  variant="text"
-                  shape="circle"
-                  size="medium"
-                  icon={<DeleteIcon />}
-                  onClick={(e) => {
-                    e.stopPropagation();
+                  variant="glass"
+                  size="sm"
+                  icon={<DeleteIcon size={14} />}
+                  aria-label="删除会话"
+                  onClick={(event) => {
+                    event.stopPropagation();
                     onDeleteSession(session.id);
                   }}
                 />
@@ -121,22 +108,18 @@ export function Sidebar({
           );
         })}
       </div>
-      
-      {/* 底部设置按钮 */}
-      <div 
-        className="p-3 border-t flex-shrink-0"
-        style={{ borderColor: 'var(--td-component-border)' }}
-      >
-        <Button 
-          icon={<SettingIcon />}
+
+      <div className="p-3 border-t flex-shrink-0" style={{ borderColor: 'var(--app-border)' }}>
+        <Button
+          icon={<SettingIcon size={16} />}
           onClick={onOpenSettings}
-          block
-          variant={isSettingsPage ? 'outline' : 'text'}
-          theme={isSettingsPage ? 'primary' : 'default'}
+          variant={isSettingsPage ? 'filled' : 'glass'}
+          className={isSettingsPage ? '' : 'glisse-text-button'}
+          style={{ width: '100%' }}
         >
           设置
         </Button>
       </div>
-    </aside>
+    </Glass>
   );
 }

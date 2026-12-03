@@ -9,12 +9,15 @@ export function useTheme() {
     return (saved as Theme) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   });
 
-  // 应用主题到 DOM
+  // 应用主题到 DOM：class 供 Tailwind 使用，data-theme 供 Glisse 使用
   useEffect(() => {
+    const root = document.documentElement;
     if (theme === 'dark') {
-      document.documentElement.classList.add('dark');
+      root.classList.add('dark');
+      root.setAttribute('data-theme', 'dark');
     } else {
-      document.documentElement.classList.remove('dark');
+      root.classList.remove('dark');
+      root.setAttribute('data-theme', 'light');
     }
     localStorage.setItem(STORAGE_KEY, theme);
   }, [theme]);
