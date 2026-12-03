@@ -92,6 +92,7 @@ export function NewChatDialog({
             placeholder="选择模型"
             style={{ width: '100%' }}
             empty="无匹配模型"
+            readOnly
             aria-label="选择模型"
             onValueChange={(value) => value && setSelectedModel(value)}
           />

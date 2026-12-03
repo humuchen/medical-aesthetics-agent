@@ -1,9 +1,10 @@
 import { useCallback, useMemo, ReactNode } from 'react';
-import { Button, Combobox, Select } from 'glisse';
+import { Button, Combobox } from 'glisse';
 import { Send, Square } from 'lucide-react';
 import { EditIcon, LockOffIcon, LockOnIcon, TaskIcon } from '../utils/icons';
 import { Tooltip } from './ui/Tooltip';
 import { Textarea } from './ui/Textarea';
+import { Select } from './ui/Select';
 import { Model, PermissionMode } from '../types';
 import { PERMISSION_MODE_CONFIG } from '../constants/permission';
 
@@ -94,6 +95,7 @@ export function ChatInput({
                 style={{ width: 160 }}
                 empty="无匹配模型"
                 disabled={models.length === 0}
+                readOnly
                 aria-label="选择模型"
                 onValueChange={(value) => {
                   if (value) onModelChange(value);

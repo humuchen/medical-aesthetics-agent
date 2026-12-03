@@ -1,5 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
-import { Button, Input, Select, Spinner } from 'glisse';
+import { Button, Input, Spinner } from 'glisse';
 import {
   AddIcon,
   EditIcon,
@@ -13,6 +13,7 @@ import {
 import { Tooltip } from './ui/Tooltip';
 import { Tag } from './ui/Tag';
 import { Popconfirm } from './ui/Popconfirm';
+import { Select } from './ui/Select';
 import { Textarea } from './ui/Textarea';
 import { toast } from './ui/Toast';
 import { Bot, Sparkles } from 'lucide-react';

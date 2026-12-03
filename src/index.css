@@ -151,6 +151,23 @@ body {
   transition: background-color 0.3s, color 0.3s;
 }
 
+html.theme-transition,
+html.theme-transition *,
+html.theme-transition *::before,
+html.theme-transition *::after {
+  transition: background-color 0.3s ease, border-color 0.3s ease, color 0.3s ease,
+    box-shadow 0.3s ease, fill 0.3s ease, stroke 0.3s ease !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html.theme-transition,
+  html.theme-transition *,
+  html.theme-transition *::before,
+  html.theme-transition *::after {
+    transition: none !important;
+  }
+}
+
 button,
 input,
 textarea,
@@ -393,6 +410,14 @@ html[data-theme='dark'] .app-backdrop {
   background: var(--app-component);
   padding: 10px 12px 8px;
   transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.chat-composer .app-textarea,
+.chat-composer .app-textarea:hover,
+.chat-composer .app-textarea:focus {
+  border: none;
+  outline: none;
+  box-shadow: none;
 }
 
 .chat-composer:focus-within {
