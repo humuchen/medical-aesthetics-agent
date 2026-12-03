@@ -17,15 +17,17 @@
 ### 技术栈
 
 **后端**
+
 - Node.js + Express (RESTful API)
 - TypeScript
 - @tencent-ai/agent-sdk (Agent SDK)
 - better-sqlite3 (SQLite 数据库)
 
 **前端**
+
 - React 18 + TypeScript
 - React Router (路由管理)
-- TDesign React (UI 组件库)
+- Glisse (UI 组件库)
 - Vite (构建工具)
 
 ### 目录结构
@@ -33,7 +35,7 @@
 ```
 web-agent/
 ├── server/                     # 后端服务
-│   ├── index.ts               # Express 服务器入口
+│   ├── main.ts               # Express 服务器入口
 │   ├── db.ts                  # 数据库操作
 │   └── index.d.ts             # 类型定义
 ├── src/                       # 前端源码
@@ -71,36 +73,36 @@ web-agent/
 
 ### 1. Agent SDK 集成
 
-**核心文件**: `server/index.ts`
+**核心文件**: `server/main.ts`
 
 SDK 提供三个主要 API：
 
 #### query() - 发送消息并流式接收响应
 
 ```typescript
-import { query } from "@tencent-ai/agent-sdk";
+import { query } from '@tencent-ai/agent-sdk';
 
 const stream = query({
-  prompt: "用户的问题",
+  prompt: '用户的问题',
   options: {
-    cwd: process.cwd(),           // 工作目录
-    model: "claude-sonnet-4",     // 模型选择
-    maxTurns: 10,                 // 最大对话轮数
-    systemPrompt: "系统提示词",    // 自定义系统提示
-    permissionMode: "default",    // 权限模式
+    cwd: process.cwd(), // 工作目录
+    model: 'claude-sonnet-4', // 模型选择
+    maxTurns: 10, // 最大对话轮数
+    systemPrompt: '系统提示词', // 自定义系统提示
+    permissionMode: 'default', // 权限模式
     canUseTool: async (toolName, input, options) => {
       // 工具权限控制
       return { behavior: 'allow', updatedInput: input };
     },
-    resume: sessionId            // 恢复对话上下文
+    resume: sessionId // 恢复对话上下文
   }
 });
 
 // 处理流式响应
 for await (const msg of stream) {
-  if (msg.type === "assistant") {
+  if (msg.type === 'assistant') {
     // 处理 AI 回复
-  } else if (msg.type === "tool_result") {
+  } else if (msg.type === 'tool_result') {
     // 处理工具执行结果
   }
 }
@@ -109,10 +111,10 @@ for await (const msg of stream) {
 #### unstable_v2_createSession() - 创建 Agent 会话
 
 ```typescript
-import { unstable_v2_createSession } from "@tencent-ai/agent-sdk";
+import { unstable_v2_createSession } from '@tencent-ai/agent-sdk';
 
-const session = await unstable_v2_createSession({ 
-  cwd: process.cwd() 
+const session = await unstable_v2_createSession({
+  cwd: process.cwd()
 });
 
 // 获取可用模型
@@ -122,7 +124,7 @@ const models = await session.getAvailableModels();
 #### unstable_v2_authenticate() - 身份认证
 
 ```typescript
-import { unstable_v2_authenticate } from "@tencent-ai/agent-sdk";
+import { unstable_v2_authenticate } from '@tencent-ai/agent-sdk';
 
 const result = await unstable_v2_authenticate({
   environment: 'external',
@@ -139,6 +141,7 @@ const result = await unstable_v2_authenticate({
 使用 SQLite 存储会话和消息：
 
 **sessions 表**
+
 ```sql
 CREATE TABLE sessions (
   id TEXT PRIMARY KEY,
@@ -151,6 +154,7 @@ CREATE TABLE sessions (
 ```
 
 **messages 表**
+
 ```sql
 CREATE TABLE messages (
   id TEXT PRIMARY KEY,
@@ -166,7 +170,7 @@ CREATE TABLE messages (
 
 ### 3. 流式响应机制
 
-**核心文件**: `server/index.ts` (POST /api/chat)
+**核心文件**: `server/main.ts` (POST /api/chat)
 
 使用 Server-Sent Events (SSE) 实现流式响应：
 
@@ -201,7 +205,7 @@ while (true) {
   for (const line of lines) {
     if (line.startsWith('data: ')) {
       const data = JSON.parse(line.slice(6));
-      
+
       switch (data.type) {
         case 'text':
           // 更新消息内容
@@ -220,16 +224,16 @@ while (true) {
 
 ### 4. 权限控制机制
 
-**核心文件**: `server/index.ts`, `src/hooks/useChat.ts`
+**核心文件**: `server/main.ts`, `src/hooks/useChat.ts`
 
 支持四种权限模式（在 `src/types.ts` 中定义）：
 
 ```typescript
-export type PermissionMode = 
-  | 'default'              // 每次工具调用都需要确认
-  | 'acceptEdits'          // 自动接受编辑类操作
-  | 'plan'                 // 计划模式，只读
-  | 'bypassPermissions';   // 跳过所有权限检查
+export type PermissionMode =
+  | 'default' // 每次工具调用都需要确认
+  | 'acceptEdits' // 自动接受编辑类操作
+  | 'plan' // 计划模式，只读
+  | 'bypassPermissions'; // 跳过所有权限检查
 ```
 
 **后端实现权限回调**:
@@ -240,19 +244,19 @@ const canUseTool: CanUseTool = async (toolName, input, options) => {
   if (permissionMode === 'bypassPermissions') {
     return { behavior: 'allow', updatedInput: input };
   }
-  
+
   // 创建权限请求
   const requestId = uuidv4();
-  
+
   // 发送权限请求到前端
-  res.write(`data: ${JSON.stringify({ 
-    type: "permission_request", 
+  res.write(`data: ${JSON.stringify({
+    type: "permission_request",
     requestId,
     toolName,
     input,
     ...
   })}\n\n`);
-  
+
   // 等待用户响应
   return new Promise((resolve) => {
     pendingPermissions.set(requestId, { resolve, ... });
@@ -287,7 +291,7 @@ const handleAllow = async () => {
 
 ### 5. 会话恢复机制
 
-**核心文件**: `server/index.ts`, `server/db.ts`
+**核心文件**: `server/main.ts`, `server/db.ts`
 
 Agent SDK 支持使用 `resume` 参数恢复对话上下文：
 
@@ -306,9 +310,9 @@ const stream = query({
 
 // 3. 从流中获取新的 session_id
 for await (const msg of stream) {
-  if (msg.type === "system" && msg.subtype === "init") {
+  if (msg.type === 'system' && msg.subtype === 'init') {
     const newSdkSessionId = msg.session_id;
-    
+
     // 4. 保存到数据库
     db.updateSession(sessionId, { sdk_session_id: newSdkSessionId });
   }
@@ -326,10 +330,10 @@ export interface CustomAgent {
   id: string;
   name: string;
   description?: string;
-  systemPrompt: string;        // 自定义系统提示词
-  icon?: string;               // 图标
-  color?: string;              // 颜色
-  permissionMode?: PermissionMode;  // 默认权限模式
+  systemPrompt: string; // 自定义系统提示词
+  icon?: string; // 图标
+  color?: string; // 颜色
+  permissionMode?: PermissionMode; // 默认权限模式
   createdAt: Date;
   updatedAt: Date;
 }
@@ -351,10 +355,10 @@ localStorage.setItem(STORAGE_KEY, JSON.stringify(agents));
 
 ```typescript
 export const APP_CONFIG = {
-  name: '我的 AI 助手',           // 修改应用名称
-  nameInitial: 'A',              // 修改首字母
-  description: '你的智能助理',    // 修改描述
-  version: '1.0.0',
+  name: '我的 AI 助手', // 修改应用名称
+  nameInitial: 'A', // 修改首字母
+  description: '你的智能助理', // 修改描述
+  version: '1.0.0'
 };
 ```
 
@@ -364,10 +368,10 @@ export const APP_CONFIG = {
 
 ```css
 :root {
-  --primary-color: #0052d9;     /* 主色调 */
-  --success-color: #00a870;     /* 成功色 */
-  --warning-color: #ed7b2f;     /* 警告色 */
-  --error-color: #e34d59;       /* 错误色 */
+  --primary-color: #0052d9; /* 主色调 */
+  --success-color: #00a870; /* 成功色 */
+  --warning-color: #ed7b2f; /* 警告色 */
+  --error-color: #e34d59; /* 错误色 */
 }
 ```
 
@@ -385,7 +389,7 @@ const defaultAgent: CustomAgent = {
   color: '#0052d9',
   permissionMode: 'default',
   createdAt: new Date(),
-  updatedAt: new Date(),
+  updatedAt: new Date()
 };
 
 // 添加新的预设 Agent
@@ -393,12 +397,13 @@ const codeAgent: CustomAgent = {
   id: 'code-assistant',
   name: '代码助手',
   description: '专注于代码开发和调试',
-  systemPrompt: '你是一个专业的代码助手，精通多种编程语言，善于代码审查、调试和优化。',
+  systemPrompt:
+    '你是一个专业的代码助手，精通多种编程语言，善于代码审查、调试和优化。',
   icon: 'CodeIcon',
   color: '#00a870',
   permissionMode: 'acceptEdits',
   createdAt: new Date(),
-  updatedAt: new Date(),
+  updatedAt: new Date()
 };
 
 const DEFAULT_AGENTS = [defaultAgent, codeAgent];
@@ -406,18 +411,18 @@ const DEFAULT_AGENTS = [defaultAgent, codeAgent];
 
 ### 场景 3: 添加自定义 API 端点
 
-在 `server/index.ts` 中添加新的路由：
+在 `server/main.ts` 中添加新的路由：
 
 ```typescript
 // 获取会话统计信息
-app.get("/api/stats", (req, res) => {
+app.get('/api/stats', (req, res) => {
   try {
     const sessions = db.getAllSessions();
     const totalMessages = sessions.reduce((sum, session) => {
       const messages = db.getMessagesBySession(session.id);
       return sum + messages.length;
     }, 0);
-    
+
     res.json({
       totalSessions: sessions.length,
       totalMessages,
@@ -429,20 +434,20 @@ app.get("/api/stats", (req, res) => {
 });
 
 // 导出会话记录
-app.get("/api/sessions/:sessionId/export", (req, res) => {
+app.get('/api/sessions/:sessionId/export', (req, res) => {
   try {
     const { sessionId } = req.params;
     const session = db.getSession(sessionId);
     const messages = db.getMessagesBySession(sessionId);
-    
+
     const exportData = {
       session,
-      messages: messages.map(msg => ({
+      messages: messages.map((msg) => ({
         ...msg,
         tool_calls: msg.tool_calls ? JSON.parse(msg.tool_calls) : null
       }))
     };
-    
+
     res.json(exportData);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -464,15 +469,11 @@ const renderToolInput = (input: Record<string, unknown>) => {
       </div>
     );
   }
-  
+
   if (input.path) {
-    return (
-      <div className="file-path">
-        📄 {input.path}
-      </div>
-    );
+    return <div className="file-path">📄 {input.path}</div>;
   }
-  
+
   // 默认 JSON 显示
   return <pre>{JSON.stringify(input, null, 2)}</pre>;
 };
@@ -480,7 +481,7 @@ const renderToolInput = (input: Record<string, unknown>) => {
 
 ### 场景 5: 添加消息导出功能
 
-**后端**: 在 `server/index.ts` 中添加导出端点（见场景 3）
+**后端**: 在 `server/main.ts` 中添加导出端点（见场景 3）
 
 **前端**: 在 `src/components/ChatMessages.tsx` 中添加导出按钮：
 
@@ -489,11 +490,11 @@ const handleExport = async () => {
   try {
     const response = await fetch(`/api/sessions/${sessionId}/export`);
     const data = await response.json();
-    
+
     const blob = new Blob([JSON.stringify(data, null, 2)], {
       type: 'application/json'
     });
-    
+
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
@@ -506,9 +507,7 @@ const handleExport = async () => {
 };
 
 // 在组件中添加按钮
-<Button onClick={handleExport}>
-  导出对话
-</Button>
+<Button onClick={handleExport}>导出对话</Button>;
 ```
 
 ### 场景 6: 修改数据库结构
@@ -540,7 +539,7 @@ export function updateSessionTags(id: string, tags: string[]): boolean {
 
 ### 场景 7: 添加文件上传功能
 
-**后端**: 在 `server/index.ts` 中添加上传端点：
+**后端**: 在 `server/main.ts` 中添加上传端点：
 
 ```typescript
 import multer from 'multer';
@@ -552,8 +551,11 @@ const storage = multer.diskStorage({
     cb(null, 'uploads/');
   },
   filename: (req, file, cb) => {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1E9);
-    cb(null, file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname));
+    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
+    cb(
+      null,
+      file.fieldname + '-' + uniqueSuffix + path.extname(file.originalname)
+    );
   }
 });
 
@@ -564,7 +566,7 @@ app.post('/api/upload', upload.single('file'), (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: '没有上传文件' });
   }
-  
+
   res.json({
     filename: req.file.filename,
     originalName: req.file.originalname,
@@ -580,19 +582,19 @@ app.post('/api/upload', upload.single('file'), (req, res) => {
 const handleFileSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
   const file = e.target.files?.[0];
   if (!file) return;
-  
+
   const formData = new FormData();
   formData.append('file', file);
-  
+
   const response = await fetch('/api/upload', {
     method: 'POST',
     body: formData
   });
-  
+
   const data = await response.json();
-  
+
   // 在消息中引用文件
-  setInputValue(prev => prev + `\n[文件: ${data.originalName}]`);
+  setInputValue((prev) => prev + `\n[文件: ${data.originalName}]`);
 };
 ```
 
@@ -606,39 +608,35 @@ npm install react-syntax-highlighter @types/react-syntax-highlighter
 
 在 `src/components/ChatMessages.tsx` 中使用：
 
-```typescript
+````typescript
 import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter';
 import { oneDark } from 'react-syntax-highlighter/dist/esm/styles/prism';
 
 const renderMessageContent = (content: string) => {
   // 检测代码块
   const codeBlockRegex = /```(\w+)?\n([\s\S]*?)```/g;
-  
+
   return content.split(codeBlockRegex).map((part, index) => {
     if (index % 3 === 1) {
       // 语言标识
       const language = part || 'text';
       const code = content.split(codeBlockRegex)[index + 1];
-      
+
       return (
-        <SyntaxHighlighter
-          key={index}
-          language={language}
-          style={oneDark}
-        >
+        <SyntaxHighlighter key={index} language={language} style={oneDark}>
           {code}
         </SyntaxHighlighter>
       );
     }
-    
+
     if (index % 3 === 0) {
       return <span key={index}>{part}</span>;
     }
-    
+
     return null;
   });
 };
-```
+````
 
 ### 场景 9: 添加语音输入
 
@@ -651,41 +649,41 @@ import { useState, useEffect } from 'react';
 export function useSpeechRecognition() {
   const [isListening, setIsListening] = useState(false);
   const [transcript, setTranscript] = useState('');
-  
+
   useEffect(() => {
     if (!('webkitSpeechRecognition' in window)) {
       return;
     }
-    
+
     const recognition = new (window as any).webkitSpeechRecognition();
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.lang = 'zh-CN';
-    
+
     recognition.onresult = (event: any) => {
       let finalTranscript = '';
-      
+
       for (let i = event.resultIndex; i < event.results.length; i++) {
         const result = event.results[i];
         if (result.isFinal) {
           finalTranscript += result[0].transcript;
         }
       }
-      
+
       if (finalTranscript) {
-        setTranscript(prev => prev + finalTranscript);
+        setTranscript((prev) => prev + finalTranscript);
       }
     };
-    
+
     if (isListening) {
       recognition.start();
     } else {
       recognition.stop();
     }
-    
+
     return () => recognition.stop();
   }, [isListening]);
-  
+
   return {
     isListening,
     transcript,
@@ -696,11 +694,17 @@ export function useSpeechRecognition() {
 }
 
 // 在 ChatInput.tsx 中使用
-const { isListening, transcript, startListening, stopListening, resetTranscript } = useSpeechRecognition();
+const {
+  isListening,
+  transcript,
+  startListening,
+  stopListening,
+  resetTranscript
+} = useSpeechRecognition();
 
 useEffect(() => {
   if (transcript) {
-    setInputValue(prev => prev + transcript);
+    setInputValue((prev) => prev + transcript);
     resetTranscript();
   }
 }, [transcript]);
@@ -714,7 +718,7 @@ useEffect(() => {
 const [openTabs, setOpenTabs] = useState<string[]>([]);
 
 const openTab = useCallback((sessionId: string) => {
-  setOpenTabs(prev => {
+  setOpenTabs((prev) => {
     if (!prev.includes(sessionId)) {
       return [...prev, sessionId];
     }
@@ -723,7 +727,7 @@ const openTab = useCallback((sessionId: string) => {
 }, []);
 
 const closeTab = useCallback((sessionId: string) => {
-  setOpenTabs(prev => prev.filter(id => id !== sessionId));
+  setOpenTabs((prev) => prev.filter((id) => id !== sessionId));
 }, []);
 ```
 
@@ -731,19 +735,23 @@ const closeTab = useCallback((sessionId: string) => {
 
 ```typescript
 <div className="tabs-container">
-  {openTabs.map(tabId => {
-    const session = sessions.find(s => s.id === tabId);
+  {openTabs.map((tabId) => {
+    const session = sessions.find((s) => s.id === tabId);
     return (
-      <div 
+      <div
         key={tabId}
         className={`tab ${currentSessionId === tabId ? 'active' : ''}`}
         onClick={() => navigate(`/chat/${tabId}`)}
       >
         <span>{session?.title}</span>
-        <button onClick={(e) => {
-          e.stopPropagation();
-          closeTab(tabId);
-        }}>×</button>
+        <button
+          onClick={(e) => {
+            e.stopPropagation();
+            closeTab(tabId);
+          }}
+        >
+          ×
+        </button>
       </div>
     );
   })}
@@ -757,12 +765,14 @@ const closeTab = useCallback((sessionId: string) => {
 ### 后端 API 端点
 
 #### 健康检查
+
 ```
 GET /api/health
 响应: { status: "ok", timestamp: string }
 ```
 
 #### 登录状态
+
 ```
 GET /api/check-login
 响应: {
@@ -775,6 +785,7 @@ GET /api/check-login
 ```
 
 #### 保存环境变量配置
+
 ```
 POST /api/save-env-config
 请求体: {
@@ -787,6 +798,7 @@ POST /api/save-env-config
 ```
 
 #### 获取模型列表
+
 ```
 GET /api/models
 响应: {
@@ -796,6 +808,7 @@ GET /api/models
 ```
 
 #### 获取所有会话
+
 ```
 GET /api/sessions
 响应: {
@@ -811,6 +824,7 @@ GET /api/sessions
 ```
 
 #### 获取单个会话
+
 ```
 GET /api/sessions/:sessionId
 响应: {
@@ -820,6 +834,7 @@ GET /api/sessions/:sessionId
 ```
 
 #### 创建会话
+
 ```
 POST /api/sessions
 请求体: {
@@ -830,6 +845,7 @@ POST /api/sessions
 ```
 
 #### 更新会话
+
 ```
 PATCH /api/sessions/:sessionId
 请求体: {
@@ -840,12 +856,14 @@ PATCH /api/sessions/:sessionId
 ```
 
 #### 删除会话
+
 ```
 DELETE /api/sessions/:sessionId
 响应: { success: boolean }
 ```
 
 #### 发送消息 (SSE 流式响应)
+
 ```
 POST /api/chat
 请求体: {
@@ -867,6 +885,7 @@ POST /api/chat
 ```
 
 #### 权限响应
+
 ```
 POST /api/permission-response
 请求体: {
@@ -883,15 +902,15 @@ POST /api/permission-response
 
 ### 1. 修改默认模型
 
-编辑 `server/index.ts`:
+编辑 `server/main.ts`:
 
 ```typescript
-const defaultModel = "claude-opus-4";  // 修改默认模型
+const defaultModel = 'claude-opus-4'; // 修改默认模型
 ```
 
 ### 2. 修改最大对话轮数
 
-编辑 `server/index.ts` 的聊天处理函数:
+编辑 `server/main.ts` 的聊天处理函数:
 
 ```typescript
 const stream = query({
@@ -915,7 +934,7 @@ CODEBUDDY_BASE_URL=https://api.example.com
 CODEBUDDY_INTERNET_ENVIRONMENT=external
 ```
 
-在 `server/index.ts` 中使用:
+在 `server/main.ts` 中使用:
 
 ```typescript
 import dotenv from 'dotenv';
@@ -955,33 +974,35 @@ export interface Message {
 npm install express-session passport passport-local bcrypt
 ```
 
-在 `server/index.ts` 中添加认证中间件:
+在 `server/main.ts` 中添加认证中间件:
 
 ```typescript
 import session from 'express-session';
 import passport from 'passport';
 import { Strategy as LocalStrategy } from 'passport-local';
 
-app.use(session({
-  secret: 'your-secret-key',
-  resave: false,
-  saveUninitialized: false
-}));
+app.use(
+  session({
+    secret: 'your-secret-key',
+    resave: false,
+    saveUninitialized: false
+  })
+);
 
 app.use(passport.initialize());
 app.use(passport.session());
 
 // 配置认证策略
-passport.use(new LocalStrategy(
-  async (username, password, done) => {
+passport.use(
+  new LocalStrategy(async (username, password, done) => {
     // 验证用户逻辑
     const user = await db.findUser(username);
-    if (!user || !await bcrypt.compare(password, user.password)) {
+    if (!user || !(await bcrypt.compare(password, user.password))) {
       return done(null, false);
     }
     return done(null, user);
-  }
-));
+  })
+);
 
 // 保护路由
 const requireAuth = (req, res, next) => {
@@ -1003,16 +1024,16 @@ app.post('/api/chat', requireAuth, async (req, res) => {
 ```typescript
 export function searchMessages(query: string): DbMessage[] {
   const stmt = db.prepare(`
-    SELECT * FROM messages 
-    WHERE content LIKE ? 
-    ORDER BY created_at DESC 
+    SELECT * FROM messages
+    WHERE content LIKE ?
+    ORDER BY created_at DESC
     LIMIT 100
   `);
   return stmt.all(`%${query}%`) as DbMessage[];
 }
 ```
 
-在 `server/index.ts` 中添加端点:
+在 `server/main.ts` 中添加端点:
 
 ```typescript
 app.get('/api/search', (req, res) => {
@@ -1020,7 +1041,7 @@ app.get('/api/search', (req, res) => {
   if (!q || typeof q !== 'string') {
     return res.status(400).json({ error: '缺少查询参数' });
   }
-  
+
   const messages = db.searchMessages(q);
   res.json({ messages });
 });
@@ -1041,17 +1062,13 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 
 const MessageContent = ({ content }: { content: string }) => (
-  <ReactMarkdown 
+  <ReactMarkdown
     remarkPlugins={[remarkGfm]}
     components={{
       code: ({ node, inline, className, children, ...props }) => {
         const match = /language-(\w+)/.exec(className || '');
         return !inline && match ? (
-          <SyntaxHighlighter
-            language={match[1]}
-            style={oneDark}
-            {...props}
-          >
+          <SyntaxHighlighter language={match[1]} style={oneDark} {...props}>
             {String(children).replace(/\n$/, '')}
           </SyntaxHighlighter>
         ) : (
@@ -1078,7 +1095,7 @@ const handleKeyDown = (e: React.KeyboardEvent) => {
     e.preventDefault();
     handleSend();
   }
-  
+
   // Esc 清空输入
   if (e.key === 'Escape') {
     setInputValue('');
@@ -1098,23 +1115,25 @@ const handleKeyDown = (e: React.KeyboardEvent) => {
 ```typescript
 const handleRegenerate = async (messageId: string) => {
   // 找到该消息及其之前的用户消息
-  const messageIndex = messages.findIndex(m => m.id === messageId);
+  const messageIndex = messages.findIndex((m) => m.id === messageId);
   if (messageIndex < 0) return;
-  
+
   const userMessage = messages[messageIndex - 1];
   if (!userMessage || userMessage.role !== 'user') return;
-  
+
   // 删除该消息
-  setSessions(prev => prev.map(s => {
-    if (s.id === sessionId) {
-      return {
-        ...s,
-        messages: s.messages.filter(m => m.id !== messageId)
-      };
-    }
-    return s;
-  }));
-  
+  setSessions((prev) =>
+    prev.map((s) => {
+      if (s.id === sessionId) {
+        return {
+          ...s,
+          messages: s.messages.filter((m) => m.id !== messageId)
+        };
+      }
+      return s;
+    })
+  );
+
   // 重新发送用户消息
   await sendMessage(userMessage.content);
 };
@@ -1122,45 +1141,45 @@ const handleRegenerate = async (messageId: string) => {
 
 ### 10. 添加会话分享功能
 
-**后端**: 在 `server/index.ts` 中添加:
+**后端**: 在 `server/main.ts` 中添加:
 
 ```typescript
 app.post('/api/sessions/:sessionId/share', (req, res) => {
   const { sessionId } = req.params;
   const session = db.getSession(sessionId);
   const messages = db.getMessagesBySession(sessionId);
-  
+
   if (!session) {
     return res.status(404).json({ error: '会话不存在' });
   }
-  
+
   // 生成分享 token
   const shareToken = uuidv4();
-  
+
   // 保存分享信息到数据库
   db.createShare({
     token: shareToken,
     session_id: sessionId,
     created_at: new Date().toISOString(),
-    expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString()  // 7天后过期
+    expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() // 7天后过期
   });
-  
-  res.json({ 
-    shareUrl: `${req.protocol}://${req.get('host')}/share/${shareToken}` 
+
+  res.json({
+    shareUrl: `${req.protocol}://${req.get('host')}/share/${shareToken}`
   });
 });
 
 app.get('/api/share/:token', (req, res) => {
   const { token } = req.params;
   const share = db.getShare(token);
-  
+
   if (!share || new Date(share.expires_at) < new Date()) {
     return res.status(404).json({ error: '分享链接不存在或已过期' });
   }
-  
+
   const session = db.getSession(share.session_id);
   const messages = db.getMessagesBySession(share.session_id);
-  
+
   res.json({ session, messages });
 });
 ```
@@ -1171,11 +1190,11 @@ app.get('/api/share/:token', (req, res) => {
 
 ### 1. 查看 Agent SDK 日志
 
-在 `server/index.ts` 中添加详细日志:
+在 `server/main.ts` 中添加详细日志:
 
 ```typescript
 for await (const msg of stream) {
-  console.log("[Stream] Message:", JSON.stringify(msg, null, 2));
+  console.log('[Stream] Message:', JSON.stringify(msg, null, 2));
   // 处理消息...
 }
 ```
@@ -1210,6 +1229,7 @@ useEffect(() => {
 ### 4. 网络请求调试
 
 在 Chrome DevTools 的 Network 标签中:
+
 - 筛选 `Fetch/XHR`
 - 查看 `EventStream` 类型的请求（SSE）
 - 查看请求和响应的详细内容
@@ -1220,10 +1240,10 @@ useEffect(() => {
 
 ### Q: 如何修改端口号？
 
-A: 在 `server/index.ts` 中修改:
+A: 在 `server/main.ts` 中修改:
 
 ```typescript
-const PORT = process.env.PORT || 3001;  // 改为 3001
+const PORT = process.env.PORT || 3001; // 改为 3001
 ```
 
 同时更新 `package.json` 中的开发命令:
@@ -1231,7 +1251,7 @@ const PORT = process.env.PORT || 3001;  // 改为 3001
 ```json
 {
   "scripts": {
-    "dev:server": "PORT=3001 tsx watch server/index.ts"
+    "dev:server": "PORT=3001 tsx watch server/main.ts"
   }
 }
 ```
@@ -1301,7 +1321,7 @@ npm run build
 npm install -g pm2
 
 # 启动应用
-pm2 start server/index.ts --name web-agent --interpreter tsx
+pm2 start server/main.ts --name web-agent --interpreter tsx
 
 # 查看状态
 pm2 status
@@ -1365,8 +1385,9 @@ db.exec(`
 // 定期清理旧数据
 export function cleanOldSessions(daysOld: number = 30): void {
   const cutoffDate = new Date(Date.now() - daysOld * 24 * 60 * 60 * 1000);
-  db.prepare('DELETE FROM sessions WHERE updated_at < ?')
-    .run(cutoffDate.toISOString());
+  db.prepare('DELETE FROM sessions WHERE updated_at < ?').run(
+    cutoffDate.toISOString()
+  );
 }
 ```
 
@@ -1392,7 +1413,7 @@ import { FixedSizeList } from 'react-window';
       <ChatMessage message={messages[index]} />
     </div>
   )}
-</FixedSizeList>
+</FixedSizeList>;
 ```
 
 ### 3. 缓存优化
@@ -1401,19 +1422,19 @@ import { FixedSizeList } from 'react-window';
 // 缓存模型列表
 let cachedModels: Model[] = [];
 let cacheTime: number = 0;
-const CACHE_DURATION = 5 * 60 * 1000;  // 5 分钟
+const CACHE_DURATION = 5 * 60 * 1000; // 5 分钟
 
 app.get('/api/models', async (req, res) => {
   const now = Date.now();
   if (cachedModels.length > 0 && now - cacheTime < CACHE_DURATION) {
     return res.json({ models: cachedModels });
   }
-  
+
   // 获取新数据
   const models = await fetchModels();
   cachedModels = models;
   cacheTime = now;
-  
+
   res.json({ models });
 });
 ```

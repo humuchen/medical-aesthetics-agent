@@ -5,7 +5,7 @@
 
 export const APP_CONFIG = {
   /** 应用名称 */
-  name: '医美数据决策 Agent',
+  name: '医美行业 Agent',
 
   /** 应用名称首字母（用于 Logo） */
   nameInitial: '医',
@@ -14,7 +14,7 @@ export const APP_CONFIG = {
   description: '医美行业数据整合 · 经营分析 · 运营决策支持',
 
   /** 版本号 */
-  version: '1.0.0',
+  version: '1.0.0'
 };
 
 export default APP_CONFIG;

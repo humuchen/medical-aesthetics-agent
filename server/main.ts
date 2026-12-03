@@ -1,4 +1,4 @@
-import { createClient, LibsqlError } from '@libsql/client';
+import { createClient } from '@libsql/client';
 import express from 'express';
 import {
   query,
@@ -517,7 +517,7 @@ app.use(async (req, res, next) => {
     console.error('[DB Middleware] Initialization failed:', error);
     res.status(500).json({
       error: '数据库初始化失败',
-      detail: error instanceof Error ? error.message : String(error),
+      detail: error instanceof Error ? error.message : String(error)
     });
   }
 });
@@ -528,7 +528,6 @@ let cachedModels: Array<{
   name: string;
   description?: string;
 }> = [];
-const defaultModel = 'claude-sonnet-4';
 
 // 健康检查
 app.get('/api/health', (req, res) => {
@@ -718,20 +717,14 @@ app.get('/api/models', async (req, res) => {
     }
 
     res.json({
-      models:
-        cachedModels.length > 0
-          ? cachedModels
-          : [{ modelId: 'claude-sonnet-4', name: 'Claude Sonnet 4' }],
-      defaultModel
+      models: cachedModels.length ? cachedModels : [],
+      defaultModel: cachedModels.length ? cachedModels[0].modelId : ''
     });
   } catch (error: any) {
     console.error('[Models] Error:', error);
     res.json({
-      models: [
-        { modelId: 'claude-sonnet-4', name: 'Claude Sonnet 4' },
-        { modelId: 'claude-opus-4', name: 'Claude Opus 4' }
-      ],
-      defaultModel,
+      models: [],
+      defaultModel: '',
       error: error?.message || String(error)
     });
   }
@@ -887,7 +880,7 @@ app.get('/api/sessions/:sessionId', async (req, res) => {
 // 创建新会话
 app.post('/api/sessions', async (req, res) => {
   try {
-    const { model = defaultModel, title = '新对话' } = req.body;
+    const { model = '', title = '新对话' } = req.body;
     const now = new Date().toISOString();
 
     const session = await createSession({
@@ -1007,7 +1000,7 @@ app.post('/api/chat', async (req, res) => {
     session = await createSession({
       id: sessionId || uuidv4(),
       title: message.slice(0, 30) + (message.length > 30 ? '...' : ''),
-      model: model || defaultModel,
+      model,
       sdk_session_id: null,
       created_at: now,
       updated_at: now

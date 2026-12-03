@@ -5,8 +5,7 @@ import {
   MenuFoldIcon,
   MenuUnfoldIcon,
   MoonIcon,
-  RefreshIcon,
-  SunnyIcon,
+  SunnyIcon
 } from '../utils/icons';
 import { Tooltip } from './ui/Tooltip';
 import { Tag } from './ui/Tag';
@@ -15,7 +14,6 @@ import { Model, Session, Agent, Theme } from '../types';
 import { ICON_MAP } from '../utils/iconMap';
 
 interface HeaderProps {
-  isSettingsPage: boolean;
   sidebarOpen: boolean;
   theme: Theme;
   currentSession: Session | undefined;
@@ -23,27 +21,32 @@ interface HeaderProps {
   models: Model[];
   onToggleSidebar: () => void;
   onToggleTheme: (event?: MouseEvent<HTMLElement>) => void;
-  onRefreshModels: () => void;
 }
 
+/**
+ * 顶部栏（原型精简版）
+ * 侧边栏开关 + 会话标题 / 模型标签 + 主题切换
+ * （模型刷新入口移至「设置 → 模型」）
+ */
 export function Header({
-  isSettingsPage,
   sidebarOpen,
   theme,
   currentSession,
   currentAgent,
   models,
   onToggleSidebar,
-  onToggleTheme,
-  onRefreshModels,
+  onToggleTheme
 }: HeaderProps) {
   const formatModelName = (modelId: string) => {
     const model = models.find((item) => item.modelId === modelId);
     const name = model?.name || modelId;
-    return name
-      .replace(/^(Claude|GPT|Gemini|Kimi|DeepSeek|Qwen|GLM)\s*/i, '')
-      .replace(/-/g, ' ')
-      .trim() || name;
+    return (
+      name
+        .replace(/^⭐\s*/, '')
+        .replace(/^(Claude|GPT|Gemini|Kimi|DeepSeek|Qwen|GLM)\s*/i, '')
+        .replace(/-/g, ' ')
+        .trim() || name
+    );
   };
 
   return (
@@ -55,14 +58,22 @@ export function Header({
         <Button
           variant="glass"
           className="glisse-text-button"
-          icon={sidebarOpen ? <MenuFoldIcon size={16} /> : <MenuUnfoldIcon size={16} />}
+          icon={
+            sidebarOpen ? (
+              <MenuFoldIcon size={16} />
+            ) : (
+              <MenuUnfoldIcon size={16} />
+            )
+          }
           aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
           onClick={onToggleSidebar}
         />
-        {!isSettingsPage && currentAgent && (
+        {!currentSession && currentAgent && (
           <div
             className="w-7 h-7 rounded-lg flex items-center justify-center"
-            style={{ backgroundColor: currentAgent.color || 'var(--app-accent)' }}
+            style={{
+              backgroundColor: currentAgent.color || 'var(--app-accent)'
+            }}
           >
             {(() => {
               const Icon = ICON_MAP[currentAgent.icon || 'Bot'] || Bot;
@@ -70,34 +81,36 @@ export function Header({
             })()}
           </div>
         )}
-        <h1 className="text-base font-semibold" style={{ color: 'var(--app-text)' }}>
-          {isSettingsPage ? '设置' : currentSession?.title || APP_CONFIG.name}
+        <h1
+          className="text-base font-semibold"
+          style={{ color: 'var(--app-text)' }}
+        >
+          {currentSession?.title || APP_CONFIG.name}
         </h1>
-        {!isSettingsPage && currentSession && (
+        {currentSession && (
           <Tag size="small" variant="outline">
             {formatModelName(currentSession.model)}
           </Tag>
         )}
       </div>
       <div className="flex items-center gap-2">
-        <Tooltip content={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'} placement="bottom">
+        <Tooltip
+          content={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+          placement="bottom"
+        >
           <Button
             variant="glass"
-            icon={theme === 'light' ? <MoonIcon size={16} /> : <SunnyIcon size={16} />}
+            icon={
+              theme === 'light' ? (
+                <MoonIcon size={16} />
+              ) : (
+                <SunnyIcon size={16} />
+              )
+            }
             aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
             onClick={onToggleTheme}
           />
         </Tooltip>
-        {!isSettingsPage && (
-          <Tooltip content="刷新模型列表" placement="bottom">
-            <Button
-              variant="glass"
-              icon={<RefreshIcon size={16} />}
-              aria-label="刷新模型列表"
-              onClick={onRefreshModels}
-            />
-          </Tooltip>
-        )}
       </div>
     </Glass>
   );

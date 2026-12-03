@@ -1,123 +1,149 @@
-import { Bot } from 'lucide-react';
+import { useState } from 'react';
 import { APP_CONFIG } from '../config';
-import { Model, Agent, PermissionMode } from '../types';
-import { ICON_MAP } from '../utils/iconMap';
-import { EXAMPLE_PROMPTS } from '../constants/agent';
+import { Model, PermissionMode } from '../types';
+import { Composer } from './Composer';
 
 interface NewChatViewProps {
-  agents: Agent[];
   models: Model[];
   selectedModel: string;
-  newChatAgentId: string;
-  newChatCwd: string;
-  newChatPermissionMode: PermissionMode;
-  onSelectModel: (modelId: string) => void;
-  onSelectAgent: (agentId: string) => void;
-  onSetCwd: (cwd: string) => void;
-  onSetPermissionMode: (mode: PermissionMode) => void;
-  onExampleClick?: (text: string) => void;
+  inputValue: string;
+  isLoading: boolean;
+  permissionMode: PermissionMode;
+  onInputChange: (value: string) => void;
+  onSend: (message: string) => void;
+  onStop: () => void;
+  onModelChange: (modelId: string) => void;
+  onPermissionModeChange: (mode: PermissionMode) => void;
+  onOpenAddModel: () => void;
 }
 
+/** 医美运营常用能力入口（顶部芯片 + 示例问题） */
+const CAPABILITY_CHIPS: { label: string; title: string; prompt: string }[] = [
+  {
+    label: '获客分析',
+    title: '分析上月各渠道获客成本与 ROI',
+    prompt:
+      '帮我分析上月各渠道获客成本（CAC）和 ROI，找出最该加投和该砍的渠道'
+  },
+  {
+    label: '客户分层',
+    title: '基于会员消费数据的客户分层与唤醒策略',
+    prompt:
+      '基于会员消费数据做客户分层（新客/沉睡/高价值），并给出唤醒与复购策略'
+  },
+  {
+    label: '经营复盘',
+    title: '本月营收、项目结构与毛利复盘',
+    prompt: '整合本月营收、项目结构与毛利，找出利润贡献最高的项目组合'
+  },
+  {
+    label: '转化漏斗',
+    title: '从曝光到复购的转化漏斗诊断',
+    prompt: '梳理从曝光到复购的转化漏斗，定位流失最严重的环节并给优化建议'
+  },
+  {
+    label: '活动策划',
+    title: '策划一场提升复购率的私域活动',
+    prompt: '结合当前会员结构，策划一场提升复购率的私域活动方案'
+  },
+  {
+    label: '知识库问答',
+    title: '解读到店率、升单率、复购率的口径',
+    prompt:
+      '读取知识库中的指标字典，解释到店率、升单率、复购率的口径与公式'
+  }
+];
+
+/**
+ * 新对话欢迎页
+ * 标题 + 能力芯片 + 输入卡片 + 示例问题
+ */
 export function NewChatView({
-  agents,
-  newChatAgentId,
-  newChatCwd,
-  onExampleClick,
+  models,
+  selectedModel,
+  inputValue,
+  isLoading,
+  permissionMode,
+  onInputChange,
+  onSend,
+  onStop,
+  onModelChange,
+  onPermissionModeChange,
+  onOpenAddModel
 }: NewChatViewProps) {
-  const selectedAgent = agents.find(a => a.id === newChatAgentId);
+  // 悬停示例问题时，预览到输入框中的详细描述
+  const [previewPrompt, setPreviewPrompt] = useState('');
 
   return (
-    <div className="flex flex-col items-center justify-center h-full">
-      <div className="w-full max-w-lg">
-        {/* Logo 和标题 */}
-        <div className="text-center mb-8">
-          <div 
-            className="w-16 h-16 rounded-2xl flex items-center justify-center mb-4 shadow-lg mx-auto"
-            style={{ 
-              background: 'linear-gradient(135deg, var(--app-accent), var(--app-accent-hover))'
-            }}
-          >
-            <span className="text-3xl font-bold text-white">{APP_CONFIG.nameInitial}</span>
-          </div>
-          <h2 
-            className="text-2xl font-semibold mb-2"
-            style={{ color: 'var(--app-text)' }}
-          >
-            {APP_CONFIG.name}
-          </h2>
-          <p style={{ color: 'var(--app-text-muted)' }}>
-            开始新对话
-          </p>
+    <div className="min-h-full flex flex-col items-center justify-center px-6 py-12">
+      <div className="w-full max-w-5xl">
+        {/* 标题 */}
+        <h1
+          className="text-center text-[32px] font-semibold mb-8"
+          style={{ color: 'var(--app-text)' }}
+        >
+          {APP_CONFIG.name}，我帮你
+        </h1>
+
+        {/* 能力芯片 */}
+        <div className="flex flex-wrap justify-center gap-2 mb-6">
+          {CAPABILITY_CHIPS.map((chip) => (
+            <button
+              key={chip.label}
+              className="cap-chip"
+              onClick={() => onSend(chip.prompt)}
+              title={chip.prompt}
+            >
+              {chip.label}
+            </button>
+          ))}
         </div>
 
-        {/* 当前默认 Agent 预览 */}
-        {selectedAgent && (
-          <div 
-            className="p-4 rounded-xl mb-6"
-            style={{ backgroundColor: 'var(--app-component)' }}
-          >
-            <div className="flex items-center gap-2">
-              {(() => {
-                const Icon = ICON_MAP[selectedAgent.icon || 'Bot'] || Bot;
-                return (
-                  <>
-                    <div 
-                      className="w-8 h-8 rounded-lg flex items-center justify-center"
-                      style={{ backgroundColor: selectedAgent.color || '#0052d9' }}
-                    >
-                      <Icon size={18} color="white" />
-                    </div>
-                    <div>
-                      <span className="text-sm font-medium block" style={{ color: 'var(--app-text)' }}>
-                        {selectedAgent.name}
-                      </span>
-                      {selectedAgent.description && (
-                        <span className="text-xs" style={{ color: 'var(--app-text-placeholder)' }}>
-                          {selectedAgent.description}
-                        </span>
-                      )}
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
-            {newChatCwd && (
-              <div className="mt-2 text-xs font-mono truncate" style={{ color: 'var(--app-text-placeholder)' }}>
-                📁 {newChatCwd}
-              </div>
-            )}
-            <p className="text-xs mt-2" style={{ color: 'var(--app-text-placeholder)' }}>
-              可在「设置 → 默认对话配置」中修改默认 Agent 和工作目录
-            </p>
-          </div>
-        )}
-        
-        {/* 示例提问 */}
-        {onExampleClick && (
-          <div className="mb-6">
-            <p className="text-sm font-medium mb-3" style={{ color: 'var(--app-text)' }}>
-              试试这样问
-            </p>
-            <div className="grid grid-cols-2 gap-3">
-              {EXAMPLE_PROMPTS.map((prompt, idx) => (
+        {/* 输入卡片 */}
+        <Composer
+          variant="hero"
+          placeholder={previewPrompt || '今天帮你做些什么？'}
+          autoFocus
+          inputValue={inputValue}
+          onInputChange={onInputChange}
+          onSend={onSend}
+          onStop={onStop}
+          isLoading={isLoading}
+          models={models}
+          selectedModel={selectedModel}
+          onModelChange={onModelChange}
+          permissionMode={permissionMode}
+          onPermissionModeChange={onPermissionModeChange}
+          onOpenAddModel={onOpenAddModel}
+        />
+
+        {/* 示例问题：默认只显示标题，悬停在输入框预览详细描述，点击填入输入框；输入框有内容后隐藏 */}
+        {inputValue.trim() === '' && (
+          <div className="mt-8">
+            <div className="flex flex-col items-start gap-2.5 max-w-xl">
+              {CAPABILITY_CHIPS.slice(0, 4).map((chip) => (
                 <button
-                  key={idx}
-                  onClick={() => onExampleClick(prompt)}
-                  className="text-left text-xs px-3 py-2.5 rounded-lg transition-all border border-transparent hover:border-[var(--app-accent)] line-clamp-2"
-                  style={{ backgroundColor: 'var(--app-component)', color: 'var(--app-text-muted)' }}
-                  title={prompt}
+                  key={chip.label}
+                  className="example-pill"
+                  onMouseEnter={() => setPreviewPrompt(chip.prompt)}
+                  onMouseLeave={() => setPreviewPrompt('')}
+                  onClick={() => {
+                    setPreviewPrompt('');
+                    onInputChange(chip.prompt);
+                  }}
                 >
-                  {prompt}
+                  <span className="truncate">{chip.title}</span>
+                  <span
+                    className="text-xs flex-shrink-0"
+                    style={{ color: 'var(--app-text-placeholder)' }}
+                  >
+                    ↗
+                  </span>
                 </button>
               ))}
             </div>
           </div>
         )}
-
-        {/* 提示文字 */}
-        <p className="text-center text-xs mt-6" style={{ color: 'var(--app-text-placeholder)' }}>
-          模型和权限模式可在输入框下方切换
-        </p>
       </div>
     </div>
   );

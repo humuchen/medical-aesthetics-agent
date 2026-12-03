@@ -1,15 +1,15 @@
 {
   "name": "medical-aesthetics-agent",
   "version": "1.0.0",
-  "description": "医美行业数据整合 · 经营分析 · 运营决策支持 Agent（基于 CodeBuddy Agent SDK）",
+  "description": "医美行业数据整合 · 经营分析 · 运营决策支持 Agent",
   "type": "module",
   "scripts": {
     "dev": "concurrently \"npm run dev:server\" \"npm run dev:client\"",
-    "dev:server": "tsx watch api/main.ts",
+    "dev:server": "tsx watch server/main.ts",
     "dev:client": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "server": "tsx api/main.ts"
+    "server": "tsx server/main.ts"
   },
   "dependencies": {
     "@libsql/client": "^0.17.4",

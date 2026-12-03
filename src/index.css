@@ -17,29 +17,29 @@
   --color-accent: 59 130 246;
   --color-accent-foreground: 255 255 255;
 
-  --app-accent: #3b82f6;
-  --app-accent-hover: #60a5fa;
-  --app-accent-active: #2563eb;
-  --app-accent-soft: rgba(59, 130, 246, 0.12);
+  --app-accent: #b45309;
+  --app-accent-hover: #c9700f;
+  --app-accent-active: #92400e;
+  --app-accent-soft: rgba(180, 83, 9, 0.1);
 
-  --app-bg: #ffffff;
-  --app-surface: #fafafa;
-  --app-surface-hover: #f5f5f5;
-  --app-surface-active: #eeeeee;
-  --app-surface-muted: #f5f5f5;
-  --app-surface-muted-hover: #eeeeee;
-  --app-component: #f5f5f5;
-  --app-component-hover: #eeeeee;
-  --app-component-disabled: #f5f5f5;
+  --app-bg: #fbf8f2;
+  --app-surface: #f6f1e8;
+  --app-surface-hover: #efe8dc;
+  --app-surface-active: #e7dfcf;
+  --app-surface-muted: #f3ede2;
+  --app-surface-muted-hover: #eae2d2;
+  --app-component: #f1ead9;
+  --app-component-hover: #e9e0cb;
+  --app-component-disabled: #f1ead9;
 
-  --app-text: #171717;
-  --app-text-muted: #737373;
-  --app-text-placeholder: #a3a3a3;
-  --app-text-disabled: #d4d4d4;
+  --app-text: #1c1917;
+  --app-text-muted: #78716c;
+  --app-text-placeholder: #a8a29e;
+  --app-text-disabled: #d6d3d1;
   --app-text-inverse: #ffffff;
 
-  --app-border: #e5e5e5;
-  --app-border-strong: #d4d4d4;
+  --app-border: #e7dfcf;
+  --app-border-strong: #d6c9b2;
   --app-mask: rgba(0, 0, 0, 0.6);
   --app-mask-disabled: rgba(255, 255, 255, 0.6);
 
@@ -63,7 +63,7 @@
   --lg-off: #d4d4d4;
   --lg-destructive: var(--app-danger);
   --lg-foreground: var(--app-text);
-  --lg-glass: rgba(255, 255, 255, 0.72);
+  --lg-glass: rgba(251, 248, 242, 0.8);
   --lg-blur: 18px;
   --lg-corner-shape: round;
 }
@@ -83,29 +83,29 @@ html[data-theme='dark'] {
   --color-accent: 96 165 250;
   --color-accent-foreground: 23 23 23;
 
-  --app-accent: #60a5fa;
-  --app-accent-hover: #93c5fd;
-  --app-accent-active: #3b82f6;
-  --app-accent-soft: rgba(96, 165, 250, 0.16);
+  --app-accent: #d97706;
+  --app-accent-hover: #ea9a3a;
+  --app-accent-active: #b45309;
+  --app-accent-soft: rgba(217, 119, 6, 0.16);
 
-  --app-bg: #121212;
-  --app-surface: #1c1c1c;
-  --app-surface-hover: #262626;
-  --app-surface-active: #303030;
-  --app-surface-muted: #262626;
-  --app-surface-muted-hover: #303030;
-  --app-component: #262626;
-  --app-component-hover: #303030;
-  --app-component-disabled: #262626;
+  --app-bg: #14120f;
+  --app-surface: #1e1b17;
+  --app-surface-hover: #28241e;
+  --app-surface-active: #322c24;
+  --app-surface-muted: #26221c;
+  --app-surface-muted-hover: #302a22;
+  --app-component: #26221c;
+  --app-component-hover: #322c24;
+  --app-component-disabled: #26221c;
 
-  --app-text: #fafafa;
-  --app-text-muted: #a3a3a3;
-  --app-text-placeholder: #737373;
-  --app-text-disabled: #525252;
-  --app-text-inverse: #171717;
+  --app-text: #faf7f1;
+  --app-text-muted: #a8a29e;
+  --app-text-placeholder: #78716c;
+  --app-text-disabled: #57534e;
+  --app-text-inverse: #1c1917;
 
-  --app-border: #404040;
-  --app-border-strong: #525252;
+  --app-border: #3a342b;
+  --app-border-strong: #524a3d;
   --app-mask: rgba(0, 0, 0, 0.8);
   --app-mask-disabled: rgba(38, 38, 38, 0.6);
 
@@ -123,7 +123,7 @@ html[data-theme='dark'] {
   --lg-off: #525252;
   --lg-destructive: var(--app-danger);
   --lg-foreground: var(--app-text);
-  --lg-glass: rgba(28, 28, 28, 0.72);
+  --lg-glass: rgba(30, 27, 23, 0.8);
 }
 
 /* ===== 基础样式 ===== */
@@ -404,7 +404,7 @@ html[data-theme='dark'] .app-backdrop {
 .chat-composer .app-textarea,
 .chat-composer .app-textarea:hover,
 .chat-composer .app-textarea:focus {
-  border: none;
+  border: 1px solid var(--app-border);
   outline: none;
   box-shadow: none;
 }
@@ -549,7 +549,7 @@ html[data-theme='dark'] .chat-markdown :not(pre) > code {
 
 .chat-markdown th,
 .chat-markdown td {
-  border: 1px solid var(--app-border);
+  border: none;
   padding: 8px 12px;
   text-align: left;
 }
@@ -723,3 +723,134 @@ html[data-theme='dark'] .tool-collapse-bar:hover {
 .permission-card-pulse {
   animation: permission-pulse 2s ease-in-out infinite;
 }
+
+/* ===== 原生按钮默认样式重置（避免深色模式下出现 UA 白底） ===== */
+button {
+  background-color: transparent;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  color: inherit;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+/* ===== 原型新增：设置弹框遮罩 ===== */
+.app-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2000;
+  background: var(--app-mask);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  animation: overlay-in 0.15s ease-out;
+}
+
+@keyframes overlay-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.settings-menu-label {
+  font-size: 11px;
+  color: var(--app-text-placeholder);
+  padding: 0 14px;
+  margin: 18px 0 8px;
+  display: block;
+}
+
+.settings-menu-label:first-child {
+  margin-top: 6px;
+}
+
+.setting-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 24px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--app-surface);
+  border: 1px solid var(--app-border);
+}
+
+/* 弹出面板（下拉/用户菜单）：将玻璃底色提升为不透明，
+   避免背后内容透出与面板内文字混杂（配合 glisse Glass 使用） */
+.pop-solid {
+  --lg-glass: var(--app-bg);
+  --lg-glass-active: var(--app-component-hover);
+}
+.composer-card {
+  width: 100%;
+  border: 1px solid var(--app-border);
+  border-radius: 18px;
+  background: var(--app-bg);
+  padding: 12px 14px 8px;
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.composer-card:focus-within {
+  border-color: var(--app-accent);
+  box-shadow: 0 0 0 3px var(--app-accent-soft);
+}
+
+.composer-card--hero {
+  box-shadow: var(--app-shadow-2);
+}
+
+.composer-card .app-textarea,
+.composer-card .app-textarea:hover,
+.composer-card .app-textarea:focus {
+  border: none;
+  outline: none;
+  box-shadow: none;
+  background: transparent;
+  padding: 0;
+}
+
+/* ===== 原型新增：欢迎页能力芯片 / 示例问题 ===== */
+.cap-chip {
+  padding: 6px 14px;
+  border-radius: 9999px;
+  background: var(--app-bg);
+  color: var(--app-text-muted);
+  font-size: 13px;
+  border: 1px solid var(--app-border);
+  transition: all 0.15s;
+  white-space: nowrap;
+  box-shadow: var(--app-shadow-1);
+}
+
+.cap-chip:hover {
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+  border-color: transparent;
+}
+
+.example-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border-radius: 9999px;
+  background: var(--app-component);
+  color: var(--app-text-muted);
+  font-size: 13px;
+  transition: all 0.15s;
+  max-width: 100%;
+  text-align: left;
+}
+
+.example-pill:hover {
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+
