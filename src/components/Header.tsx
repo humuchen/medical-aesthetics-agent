@@ -1,3 +1,4 @@
+import type { MouseEvent } from 'react';
 import { Button, Glass } from 'glisse';
 import { Bot } from 'lucide-react';
 import {
@@ -21,7 +22,7 @@ interface HeaderProps {
   currentAgent: Agent | undefined;
   models: Model[];
   onToggleSidebar: () => void;
-  onToggleTheme: () => void;
+  onToggleTheme: (event?: MouseEvent<HTMLElement>) => void;
   onRefreshModels: () => void;
 }
 
