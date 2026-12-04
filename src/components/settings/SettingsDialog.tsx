@@ -28,6 +28,9 @@ interface SettingsDialogProps {
   onClose: () => void;
   theme: Theme;
   onToggleTheme: () => void;
+  accentColor: string | null;
+  onAccentChange: (color: string) => void;
+  onAccentReset: () => void;
   agents: CustomAgent[];
   onAddAgent: (
     agent: Omit<CustomAgent, 'id' | 'createdAt' | 'updatedAt'>
@@ -105,6 +108,9 @@ export function SettingsDialog({
   onClose,
   theme,
   onToggleTheme,
+  accentColor,
+  onAccentChange,
+  onAccentReset,
   agents,
   onAddAgent,
   onUpdateAgent,
@@ -251,7 +257,13 @@ export function SettingsDialog({
               {activeTab === 'general' && <GeneralTab />}
               {activeTab === 'profile' && <ProfileTab />}
               {activeTab === 'personalize' && (
-                <PersonalizeTab theme={theme} onToggleTheme={onToggleTheme} />
+                <PersonalizeTab
+                  theme={theme}
+                  onToggleTheme={onToggleTheme}
+                  accentColor={accentColor}
+                  onAccentChange={onAccentChange}
+                  onAccentReset={onAccentReset}
+                />
               )}
               {activeTab === 'agents' && (
                 <AgentsTab

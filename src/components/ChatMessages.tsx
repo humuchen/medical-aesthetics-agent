@@ -131,7 +131,8 @@ export function ChatMessages({
                 style={{
                   backgroundColor: 'var(--app-accent)',
                   color: 'white',
-                  borderRadius: '16px 16px 4px 16px'
+                  borderRadius: '16px 16px 4px 16px',
+                  fontSize: 'var(--chat-font-size, 16px)'
                 }}
               >
                 {message.content}

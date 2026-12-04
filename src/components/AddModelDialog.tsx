@@ -1,7 +1,8 @@
 import { useState, useEffect } from 'react';
 import type { CSSProperties } from 'react';
-import { Modal, Button, Input, Select } from 'glisse';
+import { Modal, Button, Input } from 'glisse';
 import { ExternalLink, Eye, EyeOff } from 'lucide-react';
+import { Select } from './ui/Select';
 import { toast } from './ui/Toast';
 import { MODEL_PROVIDERS, DEFAULT_BASE_URL } from '../constants/model';
 import { CustomModel } from '../types';

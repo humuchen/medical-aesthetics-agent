@@ -20,7 +20,9 @@
   --app-accent: #b45309;
   --app-accent-hover: #c9700f;
   --app-accent-active: #92400e;
-  --app-accent-soft: rgba(180, 83, 9, 0.1);
+  --app-accent-rgb: 180, 83, 9;
+  --app-accent-soft-alpha: 0.1;
+  --app-accent-soft: rgba(var(--app-accent-rgb), var(--app-accent-soft-alpha));
 
   --app-bg: #fbf8f2;
   --app-surface: #f6f1e8;
@@ -86,7 +88,9 @@ html[data-theme='dark'] {
   --app-accent: #d97706;
   --app-accent-hover: #ea9a3a;
   --app-accent-active: #b45309;
-  --app-accent-soft: rgba(217, 119, 6, 0.16);
+  --app-accent-rgb: 217, 119, 6;
+  --app-accent-soft-alpha: 0.16;
+  --app-accent-soft: rgba(var(--app-accent-rgb), var(--app-accent-soft-alpha));
 
   --app-bg: #14120f;
   --app-surface: #1e1b17;
@@ -139,6 +143,11 @@ body,
   height: 100%;
   width: 100%;
   overflow: hidden;
+}
+
+/* 字体大小设置：全局界面基准字号（rem 类随其缩放） */
+html {
+  font-size: var(--app-font-size, 16px);
 }
 
 body {
@@ -211,6 +220,37 @@ html[data-theme='dark'] .app-backdrop {
 
 ::-webkit-scrollbar-thumb:hover {
   background: var(--app-text-muted);
+}
+
+/* 下拉弹层滚动条：滑块右缘离卡片边 6px、上下各内收 6px。贴边的直滑块在
+   20px 圆角卡片的弧线区（上下各 20px）必然凸出轮廓，看起来像整条撑出卡片；
+   内收后滑块始终落在圆角以内（弹层圆角 20px：弧线区高度 20px，6px 内收
+   时弧线内缩约 5.7px，恰好容下右移 6px 的滑块） */
+.lg-combobox-list::-webkit-scrollbar,
+.glass-dropdown__list::-webkit-scrollbar {
+  width: 12px;
+}
+
+.lg-combobox-list::-webkit-scrollbar-thumb,
+.glass-dropdown__list::-webkit-scrollbar-thumb {
+  background-color: var(--app-border-strong);
+  background-clip: padding-box;
+  border: 6px solid transparent;
+  border-inline-start-width: 0;
+  border-radius: 3px;
+}
+
+.lg-combobox-list::-webkit-scrollbar-thumb:hover,
+.glass-dropdown__list::-webkit-scrollbar-thumb:hover {
+  background-color: var(--app-text-muted);
+}
+
+/* ===== glisse 控件宽度 ===== */
+/* glisse 的 Input / Combobox 默认 max-width: 360px，在更宽的表单容器里会被
+   截断，无法与同行按钮、弹层边缘对齐；应用内表单控件统一随容器铺满 */
+.lg-input,
+.lg-combobox {
+  max-width: none;
 }
 
 /* ===== Glisse 文本型按钮 ===== */
@@ -313,7 +353,9 @@ html[data-theme='dark'] .app-backdrop {
   color: var(--app-danger);
 }
 
-/* ===== Toast ===== */
+/* ===== Toast：glisse Liquid Glass 风格（毛玻璃卡片 + rim 细边 + 状态色玻璃徽标） =====
+   配合 <Glass> 使用；卡片圆角 20、rim 细边与 40px 大投影参数对齐
+   glisse .lg-glass / .lg-combobox-card（同 .glass-dropdown 的做法） */
 .toast-viewport {
   position: fixed;
   top: 18px;
@@ -322,44 +364,111 @@ html[data-theme='dark'] .app-backdrop {
   z-index: 10000;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  align-items: center;
+  gap: 10px;
   pointer-events: none;
 }
 
 .toast-item {
-  min-width: 180px;
+  --lg-blur: 16px;
+  --toast-tint: var(--app-accent);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 200px;
   max-width: 420px;
-  padding: 9px 14px;
-  border-radius: var(--app-radius-medium);
-  border: 1px solid var(--app-border);
-  border-left: 3px solid var(--app-border-strong);
-  background: var(--app-surface);
+  padding: 10px 12px 10px 14px;
+  border-radius: 20px;
   color: var(--app-text);
-  box-shadow: var(--app-shadow-2);
+  box-shadow: inset 0 0 0 0.5px var(--lg-edge), 0 12px 40px var(--lg-shadow);
   font-size: 13px;
-  animation: toast-in 0.2s ease-out;
+  line-height: 1.45;
+  pointer-events: auto;
+  animation: toast-in 0.38s cubic-bezier(0.22, 1.32, 0.36, 1) both;
 }
 
 .toast-item--success {
-  border-left-color: var(--app-success);
+  --toast-tint: var(--app-success);
 }
 
 .toast-item--warning {
-  border-left-color: var(--app-warning);
+  --toast-tint: var(--app-warning);
 }
 
 .toast-item--error {
-  border-left-color: var(--app-danger);
+  --toast-tint: var(--app-danger);
+}
+
+.toast-item__icon {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  border-radius: 999px;
+  color: var(--toast-tint);
+  background: color-mix(in srgb, var(--toast-tint) 14%, transparent);
+}
+
+.toast-item__message {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  overflow-wrap: anywhere;
+}
+
+.toast-item__close {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--app-text-muted);
+  cursor: pointer;
+  opacity: 0;
+  transition: opacity 0.16s ease, background 0.16s ease, color 0.16s ease;
+}
+
+.toast-item:hover .toast-item__close,
+.toast-item__close:focus-visible {
+  opacity: 1;
+}
+
+.toast-item__close:hover {
+  background: var(--lg-highlight);
+  color: var(--app-text);
+}
+
+@media (hover: none) {
+  .toast-item__close {
+    opacity: 0.6;
+  }
+}
+
+.toast-item--closing {
+  pointer-events: none;
+  animation: toast-out 0.22s ease forwards;
 }
 
 @keyframes toast-in {
   from {
     opacity: 0;
-    transform: translateY(-8px);
+    transform: translateY(-14px) scale(0.94);
   }
   to {
     opacity: 1;
-    transform: translateY(0);
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes toast-out {
+  to {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
   }
 }
 
@@ -423,6 +532,7 @@ html[data-theme='dark'] .app-backdrop {
   resize: none;
   background: transparent;
   color: var(--app-text);
+  font-size: var(--chat-font-size, 16px);
   line-height: 1.5;
   padding: 0;
 }
@@ -457,6 +567,7 @@ html[data-theme='dark'] .app-backdrop {
 /* ===== Markdown 渲染 ===== */
 .chat-markdown {
   color: var(--app-text);
+  font-size: var(--chat-font-size, 16px);
   line-height: 1.7;
 }
 
@@ -498,7 +609,7 @@ html[data-theme='dark'] .chat-markdown pre {
 
 .chat-markdown code {
   font-family: 'SF Mono', Monaco, Consolas, 'Liberation Mono', 'Courier New', monospace;
-  font-size: 13px;
+  font-size: 0.8125em;
   color: var(--app-text);
 }
 
@@ -782,12 +893,98 @@ button:disabled {
   border: 1px solid var(--app-border);
 }
 
-/* 弹出面板（下拉/用户菜单）：将玻璃底色提升为不透明，
-   避免背后内容透出与面板内文字混杂（配合 glisse Glass 使用） */
-.pop-solid {
-  --lg-glass: var(--app-bg);
-  --lg-glass-active: var(--app-component-hover);
+/* ===== 统一下拉弹层：对齐 glisse Combobox 卡片效果（毛玻璃 + 圆角胶囊高亮行） =====
+   配合 <Glass> 使用；卡片圆角 20、列表 padding 6、行高 32、行圆角 14，
+   参数取自 glisse .lg-combobox-card / .lg-menu-item / .lg-menu-plate */
+.glass-dropdown {
+  --lg-blur: 12px;
+  border-radius: 20px;
+  color: var(--app-text);
+  font-size: 14px;
+  box-shadow: inset 0 0 0 0.5px var(--lg-edge), 0 12px 40px var(--lg-shadow);
+  animation: glass-dropdown-pop 0.14s ease;
 }
+
+.glass-dropdown__list {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border-radius: inherit;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.glass-dropdown__item {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 32px;
+  padding: 6px 12px;
+  border: 0;
+  border-radius: 14px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+  -webkit-user-select: none;
+  user-select: none;
+  transition: background 0.12s ease;
+}
+
+.glass-dropdown__item:hover,
+.glass-dropdown__item[data-active='true'],
+.glass-dropdown__item[data-selected='true'] {
+  background: var(--lg-highlight);
+}
+
+.glass-dropdown__item--destructive {
+  color: var(--lg-destructive);
+}
+
+.glass-dropdown__item:disabled {
+  opacity: 0.38;
+  cursor: default;
+}
+
+.glass-dropdown__divider {
+  height: 1px;
+  margin: 6px 10px;
+  background: var(--lg-separator);
+  flex: none;
+}
+
+.glass-dropdown__empty {
+  padding: 8px 12px;
+  opacity: 0.6;
+  text-align: center;
+  font-size: 12px;
+}
+
+/* 面板头部（如用户菜单的头像区） */
+.glass-dropdown__header {
+  padding: 10px 12px;
+}
+
+/* 二级子菜单面板（Portal + fixed 定位，热区由外层容器 padding 提供） */
+.glass-dropdown--submenu {
+  width: 168px;
+}
+
+@keyframes glass-dropdown-pop {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
 .composer-card {
   width: 100%;
   border: 1px solid var(--app-border);

@@ -3,6 +3,8 @@ import { Routes, Route, useNavigate, useParams } from 'react-router-dom';
 
 import { useAgents } from './hooks/useAgents';
 import { useTheme } from './hooks/useTheme';
+import { useAccentColor } from './hooks/useAccentColor';
+import { useFontSize } from './hooks/useFontSize';
 import { useSessions } from './hooks/useSessions';
 import { useModels } from './hooks/useModels';
 import { useChat } from './hooks/useChat';
@@ -40,6 +42,9 @@ function AppContent() {
 
   // ===== Hooks =====
   const { theme, toggleTheme } = useTheme();
+  const { accentColor, setAccentColor, resetAccentColor } = useAccentColor();
+  // 字体大小：挂载时应用持久化档位（写入 CSS 变量）
+  useFontSize();
   const { agents, addAgent, updateAgent, deleteAgent, getAgent } = useAgents();
   const { models, customModels, selectedModel, setSelectedModel, fetchModels } =
     useModels();
@@ -322,6 +327,9 @@ function AppContent() {
         onClose={() => setSettingsOpen(false)}
         theme={theme}
         onToggleTheme={toggleTheme}
+        accentColor={accentColor}
+        onAccentChange={setAccentColor}
+        onAccentReset={resetAccentColor}
         agents={agents}
         onAddAgent={addAgent}
         onUpdateAgent={updateAgent}

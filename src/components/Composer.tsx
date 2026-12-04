@@ -1,5 +1,11 @@
-import { useState, useRef, useEffect, useCallback } from 'react';
-import type { CSSProperties } from 'react';
+import {
+  useState,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useCallback
+} from 'react';
+import { createPortal } from 'react-dom';
 import { Button, Glass } from 'glisse';
 import {
   Plus,
@@ -8,8 +14,17 @@ import {
   Square,
   ShieldCheck,
   ChevronUp,
-  Check
+  ChevronRight,
+  Check,
+  Paperclip,
+  Scissors,
+  SquareSlash,
+  Smile,
+  Wrench,
+  Link,
+  X
 } from 'lucide-react';
+import type { LucideIcon } from 'lucide-react';
 import { toast } from './ui/Toast';
 import { Textarea } from './ui/Textarea';
 import { ModelPicker } from './ModelPicker';
@@ -55,12 +70,85 @@ const PERMISSION_MODE_ICONS: Record<PermissionMode, string> = {
   bypassPermissions: '⚡'
 };
 
-/** 权限选项行通用布局（单行：图标 + 名称 + 简述 + 选中勾选） */
-const PERM_ROW_STYLE: CSSProperties = {
-  width: '100%',
-  justifyContent: 'flex-start',
-  gap: 8
-};
+/** 「+」菜单二级子菜单项（假数据，仅 UI 演示） */
+interface PlusSubItem {
+  key: string;
+  label: string;
+  destructive?: boolean;
+}
+
+/** 「+」弹出菜单配置（分组之间有分隔线；带 submenu 的项悬停展开二级菜单） */
+interface PlusMenuItem {
+  key: string;
+  label: string;
+  icon: LucideIcon;
+  submenu?: PlusSubItem[];
+}
+
+const PLUS_MENU_GROUPS: PlusMenuItem[][] = [
+  [
+    {
+      key: 'addFile',
+      label: '添加文件',
+      icon: Paperclip,
+      submenu: [
+        { key: 'file', label: '本地文件' },
+        { key: 'image', label: '图片 / 截图' },
+        { key: 'web', label: '网页链接' },
+        { key: 'clear', label: '清空已选文件', destructive: true }
+      ]
+    },
+    { key: 'screenshot', label: '截图提问', icon: Scissors }
+  ],
+  [
+    {
+      key: 'mode',
+      label: '模式',
+      icon: SquareSlash,
+      submenu: [
+        { key: 'chat', label: '对话模式' },
+        { key: 'agent', label: 'Agent 模式' },
+        { key: 'plan', label: 'Plan 模式' }
+      ]
+    },
+    {
+      key: 'expert',
+      label: '专家',
+      icon: Smile,
+      submenu: [
+        { key: 'ops', label: '医美运营专家' },
+        { key: 'data', label: '数据分析专家' },
+        { key: 'growth', label: '营销增长专家' }
+      ]
+    },
+    {
+      key: 'skill',
+      label: '技能',
+      icon: Wrench,
+      submenu: [
+        { key: 'query', label: '数据查询' },
+        { key: 'report', label: '报表生成' },
+        { key: 'competitor', label: '竞品分析' },
+        { key: 'persona', label: '客群画像' }
+      ]
+    },
+    {
+      key: 'connector',
+      label: '连接器',
+      icon: Link,
+      submenu: [
+        { key: 'db', label: '本地数据库' },
+        { key: 'feishu', label: '飞书文档' },
+        { key: 'wecom', label: '企业微信' },
+        { key: 'excel', label: 'Excel 导入' }
+      ]
+    }
+  ]
+];
+
+/** 二级子菜单宽度与水平间隙（fixed 定位计算用） */
+const SUBMENU_WIDTH = 168;
+const SUBMENU_GAP = 6;
 
 /**
  * 对话输入组件（原型 · 输入卡片）
@@ -89,17 +177,81 @@ export function Composer({
   const [permOpen, setPermOpen] = useState(false);
   const permRef = useRef<HTMLDivElement>(null);
 
-  // 点击外部关闭权限下拉
+  // 「+」功能菜单展开状态
+  const [plusOpen, setPlusOpen] = useState(false);
+  const plusRef = useRef<HTMLDivElement>(null);
+
+  // 「+」菜单当前悬停展开的二级子菜单（记录触发行位置用于视口内定位）
+  const [activeSub, setActiveSub] = useState<{
+    key: string;
+    label: string;
+    rect: DOMRect;
+    submenu: PlusSubItem[];
+  } | null>(null);
+  const [subTop, setSubTop] = useState(0);
+  const subPanelRef = useRef<HTMLDivElement>(null);
+  const subCloseTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const cancelSubClose = useCallback(() => {
+    if (subCloseTimer.current) {
+      clearTimeout(subCloseTimer.current);
+      subCloseTimer.current = null;
+    }
+  }, []);
+
+  // 离开父项后延迟收起，给斜向移入子菜单留出时间
+  const scheduleSubClose = useCallback(() => {
+    cancelSubClose();
+    subCloseTimer.current = setTimeout(() => setActiveSub(null), 150);
+  }, [cancelSubClose]);
+
+  // 子菜单挂载后按真实高度夹紧垂直位置，避免溢出视口
+  useLayoutEffect(() => {
+    if (!activeSub) return;
+    const height = subPanelRef.current?.offsetHeight ?? 176;
+    const preferred = activeSub.rect.top - 12;
+    const max = window.innerHeight - height - 8;
+    setSubTop(Math.max(8, Math.min(preferred, max)));
+  }, [activeSub]);
+
+  // 菜单整体关闭时收起子菜单
   useEffect(() => {
-    if (!permOpen) return;
+    if (!plusOpen) setActiveSub(null);
+  }, [plusOpen]);
+
+  // 点击外部 / Esc 关闭弹出面板
+  useEffect(() => {
+    if (!permOpen && !plusOpen) return;
     const handleMouseDown = (event: MouseEvent) => {
-      if (permRef.current && !permRef.current.contains(event.target as Node)) {
+      const target = event.target as Node;
+      if (
+        permOpen &&
+        permRef.current &&
+        !permRef.current.contains(target)
+      ) {
         setPermOpen(false);
+      }
+      if (
+        plusOpen &&
+        plusRef.current &&
+        !plusRef.current.contains(target)
+      ) {
+        setPlusOpen(false);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setPermOpen(false);
+        setPlusOpen(false);
       }
     };
     document.addEventListener('mousedown', handleMouseDown);
-    return () => document.removeEventListener('mousedown', handleMouseDown);
-  }, [permOpen]);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleMouseDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [permOpen, plusOpen]);
 
   const submit = useCallback(() => {
     const content = inputValue.trim();
@@ -107,6 +259,30 @@ export function Composer({
   }, [inputValue, selectedModel, onSend]);
 
   const currentModeConfig = PERMISSION_MODE_CONFIG[permissionMode];
+
+  // 二级子菜单水平定位：优先右侧，放不下翻到左侧，再兜底夹紧视口内
+  let submenuLeft = 0;
+  let submenuFlip = false;
+  if (activeSub) {
+    const { rect } = activeSub;
+    const margin = 8;
+    if (
+      rect.right + SUBMENU_GAP + SUBMENU_WIDTH <=
+      window.innerWidth - margin
+    ) {
+      submenuFlip = false;
+      submenuLeft = rect.right - 4;
+    } else if (rect.left - SUBMENU_GAP - SUBMENU_WIDTH >= margin) {
+      submenuFlip = true;
+      submenuLeft = rect.left - SUBMENU_GAP - SUBMENU_WIDTH;
+    } else {
+      submenuFlip = false;
+      submenuLeft = Math.min(
+        rect.right - 4,
+        window.innerWidth - SUBMENU_WIDTH - 12
+      );
+    }
+  }
 
   return (
     <div>
@@ -140,17 +316,180 @@ export function Composer({
         <div className="flex items-center justify-between gap-2 mt-2">
           {/* 左侧：+ 菜单入口 / 权限模式 */}
           <div className="flex items-center gap-1.5">
-            <Button
-              variant="glass"
-              className="glisse-text-button"
-              icon={<Plus size={16} />}
-              aria-label="更多功能菜单（预留）"
-              onClick={() =>
-                toast.success(
-                  '该入口为菜单预留位，后续设计：添加文件/截图提问/模式/专家/技能/连接器'
-                )
-              }
-            />
+            {/* 「+」功能菜单 */}
+            <div className="relative" ref={plusRef}>
+              <Button
+                variant="glass"
+                className="glisse-text-button"
+                icon={plusOpen ? <X size={16} /> : <Plus size={16} />}
+                aria-label={plusOpen ? '关闭功能菜单' : '打开功能菜单'}
+                aria-haspopup="menu"
+                aria-expanded={plusOpen}
+                onClick={() => setPlusOpen(!plusOpen)}
+              />
+
+              {/* 「+」弹出菜单（图1 glisse 毛玻璃卡片，二级子菜单悬停展开） */}
+              {plusOpen && (
+                <Glass
+                  className="glass-dropdown absolute z-[1200]"
+                  style={{
+                    bottom: 'calc(100% + 6px)',
+                    left: 0,
+                    width: 216,
+                    borderRadius: 20
+                  }}
+                  role="menu"
+                  aria-label="更多功能菜单"
+                >
+                  <div className="glass-dropdown__list py-1">
+                    {PLUS_MENU_GROUPS.map((group, groupIndex) => (
+                      <div key={groupIndex}>
+                        {groupIndex > 0 && (
+                          <div className="glass-dropdown__divider" />
+                        )}
+                        {group.map((item) => {
+                          const Icon = item.icon;
+                          const isActive = activeSub?.key === item.key;
+                          return (
+                            <div
+                              key={item.key}
+                              onMouseEnter={(event) => {
+                                cancelSubClose();
+                                if (item.submenu) {
+                                  setActiveSub({
+                                    key: item.key,
+                                    label: item.label,
+                                    rect: event.currentTarget.getBoundingClientRect(),
+                                    submenu: item.submenu
+                                  });
+                                } else {
+                                  setActiveSub(null);
+                                }
+                              }}
+                              onMouseLeave={
+                                item.submenu ? scheduleSubClose : undefined
+                              }
+                            >
+                              <button
+                                type="button"
+                                role={item.submenu ? undefined : 'menuitem'}
+                                aria-haspopup={
+                                  item.submenu ? 'menu' : undefined
+                                }
+                                aria-expanded={
+                                  item.submenu ? isActive : undefined
+                                }
+                                className="glass-dropdown__item"
+                                data-active={isActive || undefined}
+                                title={item.label}
+                                onClick={(event) => {
+                                  if (item.submenu) {
+                                    // 触屏兜底：点击切换子菜单
+                                    const rect =
+                                      event.currentTarget.getBoundingClientRect();
+                                    const submenu = item.submenu;
+                                    setActiveSub((prev) =>
+                                      prev?.key === item.key
+                                        ? null
+                                        : {
+                                            key: item.key,
+                                            label: item.label,
+                                            rect,
+                                            submenu
+                                          }
+                                    );
+                                  } else {
+                                    setPlusOpen(false);
+                                    toast.success(
+                                      `${item.label}：原型演示占位，后续接入`
+                                    );
+                                  }
+                                }}
+                              >
+                                <Icon
+                                  size={16}
+                                  className="flex-shrink-0"
+                                  style={{ color: 'var(--app-text-muted)' }}
+                                />
+                                <span className="flex-1 whitespace-nowrap">
+                                  {item.label}
+                                </span>
+                                {item.submenu && (
+                                  <ChevronRight
+                                    size={14}
+                                    className="flex-shrink-0"
+                                    style={{
+                                      color: 'var(--app-text-placeholder)'
+                                    }}
+                                  />
+                                )}
+                              </button>
+
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </Glass>
+              )}
+
+              {/* 二级子菜单：Portal + fixed 定位，不参与滚动溢出/裁剪，悬停展开 */}
+              {plusOpen &&
+                activeSub &&
+                createPortal(
+                  <div
+                    className="fixed z-[3000]"
+                    style={{
+                      left: submenuLeft,
+                      top: subTop,
+                      paddingTop: 12,
+                      paddingBottom: 12,
+                      paddingLeft: submenuFlip ? 0 : 10,
+                      paddingRight: submenuFlip ? 10 : 0
+                    }}
+                    onMouseEnter={cancelSubClose}
+                    onMouseLeave={() => setActiveSub(null)}
+                  >
+                    <Glass
+                      ref={subPanelRef}
+                      className="glass-dropdown glass-dropdown--submenu"
+                    >
+                      <div
+                        className="glass-dropdown__list py-1"
+                        role="menu"
+                        aria-label={`${activeSub.label}子菜单`}
+                      >
+                        {activeSub.submenu.map((sub) => (
+                          <button
+                            key={sub.key}
+                            type="button"
+                            role="menuitem"
+                            className={`glass-dropdown__item${
+                              sub.destructive
+                                ? ' glass-dropdown__item--destructive'
+                                : ''
+                            }`}
+                            title={sub.label}
+                            onClick={() => {
+                              setPlusOpen(false);
+                              setActiveSub(null);
+                              toast.success(
+                                `${activeSub.label} · ${sub.label}：原型演示占位，后续接入`
+                              );
+                            }}
+                          >
+                            <span className="whitespace-nowrap">
+                              {sub.label}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </Glass>
+                  </div>,
+                  document.body
+                )}
+            </div>
 
             {/* 权限模式 */}
             <div className="relative" ref={permRef}>
@@ -179,35 +518,33 @@ export function Composer({
                 />
               </Button>
 
-              {/* 权限模式面板 */}
+              {/* 权限模式面板（图1 glisse Combobox 同款） */}
               {permOpen && (
                 <Glass
-                  className="pop-solid absolute z-[1200] overflow-hidden"
+                  className="glass-dropdown absolute z-[1200]"
                   style={{
                     bottom: 'calc(100% + 6px)',
                     left: 0,
                     width: 288,
-                    borderRadius: 14
+                    borderRadius: 20
                   }}
                   role="listbox"
                   aria-label="权限模式列表"
                 >
-                  <div className="p-2 space-y-1">
+                  <div className="glass-dropdown__list py-1">
                     {(
                       Object.keys(PERMISSION_MODE_CONFIG) as PermissionMode[]
                     ).map((mode) => {
                       const config = PERMISSION_MODE_CONFIG[mode];
                       const isActive = mode === permissionMode;
                       return (
-                        <Button
+                        <button
                           key={mode}
-                          variant="glass"
-                          className="glisse-text-button"
-                          size="md"
+                          type="button"
+                          className="glass-dropdown__item"
                           role="option"
                           aria-selected={isActive}
-                          tint={isActive ? 'var(--app-accent)' : undefined}
-                          style={PERM_ROW_STYLE}
+                          data-selected={isActive || undefined}
                           title={config.description}
                           onClick={() => {
                             onPermissionModeChange(mode);
@@ -217,7 +554,7 @@ export function Composer({
                           <span className="flex-shrink-0">
                             {PERMISSION_MODE_ICONS[mode]}
                           </span>
-                          <span className="text-[13px] whitespace-nowrap">
+                          <span className="whitespace-nowrap">
                             {config.label}
                           </span>
                           <span className="flex-1" />
@@ -234,7 +571,7 @@ export function Composer({
                           {isActive && (
                             <Check size={13} className="flex-shrink-0" />
                           )}
-                        </Button>
+                        </button>
                       );
                     })}
                   </div>

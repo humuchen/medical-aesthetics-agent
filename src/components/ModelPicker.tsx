@@ -1,5 +1,4 @@
 import { useState, useRef, useEffect } from 'react';
-import type { CSSProperties } from 'react';
 import { Button, Glass } from 'glisse';
 import { Check, ChevronUp, Pencil } from 'lucide-react';
 import { Tag } from './ui/Tag';
@@ -34,17 +33,9 @@ function dotColor(modelId: string) {
   return MODEL_DOT_COLORS[hash % MODEL_DOT_COLORS.length];
 }
 
-/** 菜单行通用布局（内容靠左，尾部信息靠右） */
-const ROW_STYLE: CSSProperties = {
-  width: '100%',
-  justifyContent: 'flex-start',
-  textAlign: 'left',
-  gap: 10
-};
-
 /**
  * 模型选择下拉（原型 · 图6）
- * Glass 面板 + glisse Button 行，底部「配置自定义模型」入口
+ * 图1 glisse Combobox 同款弹层：毛玻璃卡片 + 圆角胶囊高亮行
  */
 export function ModelPicker({
   models,
@@ -109,40 +100,33 @@ export function ModelPicker({
         />
       </Button>
 
-      {/* 下拉面板 */}
+      {/* 下拉面板（图1 glisse Combobox 同款） */}
       {open && (
         <Glass
-          className="pop-solid absolute z-[1200] overflow-hidden"
+          className="glass-dropdown absolute z-[1200]"
           style={{
             bottom: 'calc(100% + 8px)',
             right: 0,
             width: 300,
-            borderRadius: 14
+            borderRadius: 20
           }}
           role="listbox"
           aria-label="模型列表"
         >
-          <div className="max-h-[340px] overflow-y-auto p-2 space-y-1">
+          <div className="glass-dropdown__list max-h-[340px]">
             {models.length === 0 && (
-              <div
-                className="px-3 py-4 text-xs text-center"
-                style={{ color: 'var(--app-text-placeholder)' }}
-              >
-                暂无可用模型
-              </div>
+              <div className="glass-dropdown__empty">暂无可用模型</div>
             )}
             {models.map((model) => {
               const isSelected = model.modelId === selectedModel;
               return (
-                <Button
+                <button
                   key={model.modelId}
-                  variant="glass"
-                  className="glisse-text-button"
-                  size="md"
+                  type="button"
+                  className="glass-dropdown__item"
                   role="option"
                   aria-selected={isSelected}
-                  tint={isSelected ? 'var(--app-accent)' : undefined}
-                  style={ROW_STYLE}
+                  data-selected={isSelected || undefined}
                   onClick={() => {
                     onModelChange(model.modelId);
                     setOpen(false);
@@ -177,29 +161,25 @@ export function ModelPicker({
                     {model.modelId}
                   </span>
                   {isSelected && <Check size={14} className="flex-shrink-0" />}
-                </Button>
+                </button>
               );
             })}
           </div>
 
           {/* 底部：配置自定义模型 */}
-          <div
-            className="p-2 border-t"
-            style={{ borderColor: 'var(--app-border)' }}
-          >
-            <Button
-              variant="glass"
-              className="glisse-text-button"
-              size="md"
-              icon={<Pencil size={16} />}
-              style={ROW_STYLE}
+          <div className="p-2 pt-0">
+            <div className="glass-dropdown__divider" style={{ marginBottom: 6 }} />
+            <button
+              type="button"
+              className="glass-dropdown__item"
               onClick={() => {
                 setOpen(false);
                 onOpenAddModel();
               }}
             >
+              <Pencil size={16} className="flex-shrink-0" />
               配置自定义模型
-            </Button>
+            </button>
           </div>
         </Glass>
       )}
