@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, useNavigate, useParams } from 'react-router-dom';
 
+import { SettingsProvider } from './contexts/SettingsContext';
 import { useAgents } from './hooks/useAgents';
 import { useTheme } from './hooks/useTheme';
 import { useAccentColor } from './hooks/useAccentColor';
@@ -20,10 +21,12 @@ import type { SettingsTabKey } from './components/settings/shared';
 
 function App() {
   return (
-    <Routes>
-      <Route path="/" element={<AppContent />} />
-      <Route path="/chat/:sessionId" element={<AppContent />} />
-    </Routes>
+    <SettingsProvider>
+      <Routes>
+        <Route path="/" element={<AppContent />} />
+        <Route path="/chat/:sessionId" element={<AppContent />} />
+      </Routes>
+    </SettingsProvider>
   );
 }
 
@@ -46,8 +49,14 @@ function AppContent() {
   // 字体大小：挂载时应用持久化档位（写入 CSS 变量）
   useFontSize();
   const { agents, addAgent, updateAgent, deleteAgent, getAgent } = useAgents();
-  const { models, customModels, selectedModel, setSelectedModel, fetchModels } =
-    useModels();
+  const {
+    models,
+    customModels,
+    selectedModel,
+    setSelectedModel,
+    fetchModels,
+    persistDefaultModel
+  } = useModels();
   const {
     sessions,
     setSessions,
@@ -133,9 +142,12 @@ function AppContent() {
       setSelectedModel(modelId);
       if (currentSessionId) {
         updateSessionModel(currentSessionId, modelId);
+      } else {
+        // 新对话（无会话上下文）中显式选择模型 → 视为修改“默认模型”配置，立即入库
+        persistDefaultModel(modelId);
       }
     },
-    [currentSessionId, updateSessionModel, setSelectedModel]
+    [currentSessionId, updateSessionModel, setSelectedModel, persistDefaultModel]
   );
 
   // 删除会话处理

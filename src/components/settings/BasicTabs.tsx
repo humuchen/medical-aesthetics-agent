@@ -1,11 +1,11 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Button, Input, SegmentedControl, Slider } from 'glisse';
 import { Select } from '../ui/Select';
 import { Check, Moon, Sun } from 'lucide-react';
 import { toast } from '../ui/Toast';
 import { TabSection, SettingRow } from './shared';
 import { APP_CONFIG } from '../../config';
-import { USER_INFO } from '../../constants/user';
+import { useSettings, IDENTITY_SOURCE_LABELS } from '../../contexts/SettingsContext';
 import { Theme } from '../../types';
 import { ACCENT_PRESETS } from '../../hooks/useAccentColor';
 import { useFontSize } from '../../hooks/useFontSize';
@@ -86,30 +86,42 @@ export function GeneralTab() {
 
 /* ================= 个人主页 ================= */
 export function ProfileTab() {
-  const [name, setName] = useState<string>(USER_INFO.name);
+  const { identity, updateProfile } = useSettings();
+  const [name, setName] = useState<string>(identity.name);
+  const [saving, setSaving] = useState(false);
 
-  const handleSave = () => {
+  // 服务端身份加载 / 更新后同步
+  useEffect(() => {
+    setName(identity.name);
+  }, [identity.name]);
+
+  const handleSave = async () => {
     if (!name.trim()) {
       toast.warning('用户名不能为空');
       return;
     }
-    toast.success('个人主页：原型演示，名称修改未持久化');
+    setSaving(true);
+    const ok = await updateProfile({ name: name.trim() });
+    setSaving(false);
+    if (ok) {
+      toast.success('个人资料已保存入库');
+    }
   };
 
   return (
     <TabSection
       title="个人资料"
-      description="头像与用户名（原型阶段为本地模拟数据）"
+      description="头像与用户名（保存后写入账户主档，按登录账户隔离）"
     >
       <div className="setting-row mb-3">
         <div className="flex items-center gap-4">
           <div
             className="w-14 h-14 rounded-full flex items-center justify-center text-white text-xl font-bold"
             style={{
-              background: `linear-gradient(135deg, ${USER_INFO.avatarColor}, var(--app-accent))`
+              background: `linear-gradient(135deg, ${identity.avatarColor}, var(--app-accent))`
             }}
           >
-            {USER_INFO.avatarInitial}
+            {identity.avatarInitial}
           </div>
           <div>
             <div
@@ -144,17 +156,20 @@ export function ProfileTab() {
         />
       </SettingRow>
 
-      <SettingRow title="账号 ID" description="本地账户唯一标识">
+      <SettingRow
+        title="账号 ID"
+        description={`登录账户唯一标识（${IDENTITY_SOURCE_LABELS[identity.source]}），配置数据按此维度入库`}
+      >
         <span
           className="text-xs font-mono"
           style={{ color: 'var(--app-text-placeholder)' }}
         >
-          user-local-001
+          {identity.userId}
         </span>
       </SettingRow>
 
       <div className="flex justify-end mt-4">
-        <Button variant="filled" onClick={handleSave}>
+        <Button variant="filled" onClick={handleSave} loading={saving}>
           保存
         </Button>
       </div>

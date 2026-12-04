@@ -11,6 +11,7 @@ import {
 import { NewChatView } from '../components/NewChatView';
 import { ChatMessages } from '../components/ChatMessages';
 import { Composer } from '../components/Composer';
+import { useSettings } from '../contexts/SettingsContext';
 
 interface ChatPageProps {
   currentSession: Session | undefined;
@@ -95,13 +96,19 @@ export function ChatPage({
     setShowScrollToBottom(!nearBottom);
   }, []);
 
-  // 新对话页面状态：从 localStorage 读取默认值
-  const [newChatAgentId, setNewChatAgentId] = useState(
-    () => localStorage.getItem('defaultAgentId') || 'default'
-  );
-  const [newChatCwd, setNewChatCwd] = useState(
-    () => localStorage.getItem('defaultCwd') || ''
-  );
+  // 新对话页面状态：从账户配置（服务端入库）读取默认值
+  const { settings } = useSettings();
+  const [newChatAgentId, setNewChatAgentId] = useState('default');
+  const [newChatCwd, setNewChatCwd] = useState('');
+
+  // 账户默认配置加载 / 更新后同步
+  useEffect(() => {
+    setNewChatAgentId(settings.defaultAgentId || 'default');
+  }, [settings.defaultAgentId]);
+
+  useEffect(() => {
+    setNewChatCwd(settings.defaultCwd || '');
+  }, [settings.defaultCwd]);
 
   // 处理发送消息
   const handleSend = useCallback(
@@ -123,11 +130,9 @@ export function ChatPage({
             permissionMode: effectivePermissionMode
           },
           (path) => {
-            // 重置新对话选项为默认值
-            setNewChatAgentId(
-              localStorage.getItem('defaultAgentId') || 'default'
-            );
-            setNewChatCwd(localStorage.getItem('defaultCwd') || '');
+            // 重置新对话选项为账户默认配置
+            setNewChatAgentId(settings.defaultAgentId || 'default');
+            setNewChatCwd(settings.defaultCwd || '');
             navigate(path);
           }
         );
@@ -141,6 +146,8 @@ export function ChatPage({
       newChatCwd,
       permissionMode,
       agents,
+      settings.defaultAgentId,
+      settings.defaultCwd,
       onSendMessage,
       navigate
     ]

@@ -1,5 +1,6 @@
 import { createClient } from '@libsql/client';
 import express from 'express';
+import type { Request } from 'express';
 import {
   query,
   unstable_v2_createSession,
@@ -8,6 +9,9 @@ import {
   CanUseTool
 } from '@tencent-ai/agent-sdk';
 import { v4 as uuidv4 } from 'uuid';
+
+/** 降级本地账户 ID（未接入任何登录体系时的统一归属账户） */
+const FALLBACK_USER_ID = 'user-local-001';
 
 // 创建 Turso 数据库客户端
 // Vercel 环境必须配置 TURSO_DATABASE_URL，否则使用 /tmp 作为临时数据库（不持久化）
@@ -64,15 +68,51 @@ async function initDatabase() {
 
     await db.execute(`CREATE TABLE IF NOT EXISTS custom_models (
       id TEXT PRIMARY KEY,
-      model_id TEXT NOT NULL UNIQUE,
+      user_id TEXT NOT NULL,
+      model_id TEXT NOT NULL,
       name TEXT NOT NULL,
       description TEXT,
       provider TEXT NOT NULL,
       base_url TEXT NOT NULL,
       api_key TEXT NOT NULL,
       created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL,
+      UNIQUE(user_id, model_id)
+    )`);
+
+    await db.execute(`CREATE TABLE IF NOT EXISTS users (
+      id TEXT PRIMARY KEY,
+      name TEXT NOT NULL,
+      avatar_color TEXT NOT NULL DEFAULT '#e8538a',
+      avatar_initial TEXT NOT NULL DEFAULT '医',
+      created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`);
+
+    await db.execute(`CREATE TABLE IF NOT EXISTS user_settings (
+      user_id TEXT NOT NULL,
+      setting_key TEXT NOT NULL,
+      setting_value TEXT,
+      updated_at TEXT NOT NULL,
+      PRIMARY KEY (user_id, setting_key)
+    )`);
+
+    await db.execute(`CREATE TABLE IF NOT EXISTS custom_agents (
+      id TEXT PRIMARY KEY,
+      user_id TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT,
+      system_prompt TEXT NOT NULL,
+      icon TEXT,
+      color TEXT,
+      permission_mode TEXT,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    )`);
+
+    await db.execute(
+      `CREATE INDEX IF NOT EXISTS idx_custom_agents_user_id ON custom_agents(user_id)`
+    );
 
     // 迁移：添加 sdk_session_id 列（如果不存在）
     try {
@@ -86,6 +126,75 @@ async function initDatabase() {
       }
     } catch (e) {
       // 忽略错误（列可能已存在）
+    }
+
+    // 迁移：custom_models 增加 user_id 维度（按登录账户隔离）
+    try {
+      const customModelsInfo = await db.execute(
+        'PRAGMA table_info(custom_models)'
+      );
+      const tableExists = customModelsInfo.rows.length > 0;
+      const hasUserIdColumn = customModelsInfo.rows.some(
+        (col) => col.name === 'user_id'
+      );
+
+      if (tableExists && !hasUserIdColumn) {
+        console.log(
+          '[DB] Migrating custom_models to user-scoped schema...'
+        );
+        await db.execute('ALTER TABLE custom_models RENAME TO custom_models_legacy');
+        await db.execute(`CREATE TABLE custom_models (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          model_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT,
+          provider TEXT NOT NULL,
+          base_url TEXT NOT NULL,
+          api_key TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE(user_id, model_id)
+        )`);
+        await db.execute(
+          `INSERT INTO custom_models (id, user_id, model_id, name, description, provider, base_url, api_key, created_at, updated_at)
+           SELECT id, '${FALLBACK_USER_ID}', model_id, name, description, provider, base_url, api_key, created_at, updated_at
+           FROM custom_models_legacy`
+        );
+        await db.execute('DROP TABLE custom_models_legacy');
+        console.log(
+          `[DB] custom_models migrated, legacy rows assigned to ${FALLBACK_USER_ID}`
+        );
+      } else if (!tableExists) {
+        // 表缺失（如上次迁移中断）：按新结构直接重建
+        console.log('[DB] custom_models missing, creating user-scoped table...');
+        await db.execute(`CREATE TABLE IF NOT EXISTS custom_models (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL,
+          model_id TEXT NOT NULL,
+          name TEXT NOT NULL,
+          description TEXT,
+          provider TEXT NOT NULL,
+          base_url TEXT NOT NULL,
+          api_key TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          UNIQUE(user_id, model_id)
+        )`);
+      }
+    } catch (e) {
+      // 迁移失败时保留原表，避免数据丢失
+      console.error('[DB] custom_models migration failed:', e);
+    }
+
+    // 索引必须在表结构迁移完成后创建：
+    // 存量旧表此时才具备 user_id 列，提前创建会导致初始化失败
+    try {
+      await db.execute(
+        `CREATE INDEX IF NOT EXISTS idx_custom_models_user_id ON custom_models(user_id)`
+      );
+    } catch (e) {
+      console.error('[DB] Create custom_models user index failed:', e);
     }
 
     console.log('[DB] Database initialized successfully');
@@ -124,6 +233,9 @@ initDatabase()
     console.error('[DB] Startup init failed:', err);
   });
 
+// 启动预热：后台提前解析 CLI 登录身份，写入缓存后请求即可即时获得身份
+resolveCliIdentity().catch(() => undefined);
+
 // 类型定义
 export interface DbSession {
   id: string;
@@ -146,12 +258,42 @@ export interface DbMessage {
 
 export interface DbCustomModel {
   id: string;
+  user_id: string;
   model_id: string;
   name: string;
   description: string | null;
   provider: string;
   base_url: string;
   api_key: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbUser {
+  id: string;
+  name: string;
+  avatar_color: string;
+  avatar_initial: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DbUserSetting {
+  user_id: string;
+  setting_key: string;
+  setting_value: string | null;
+  updated_at: string;
+}
+
+export interface DbCustomAgent {
+  id: string;
+  user_id: string;
+  name: string;
+  description: string | null;
+  system_prompt: string;
+  icon: string | null;
+  color: string | null;
+  permission_mode: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -335,6 +477,8 @@ export async function clearAllData(): Promise<void> {
   await db.execute('DELETE FROM messages');
   await db.execute('DELETE FROM sessions');
   await db.execute('DELETE FROM custom_models');
+  await db.execute('DELETE FROM custom_agents');
+  await db.execute('DELETE FROM user_settings');
 }
 
 // 获取数据库统计信息
@@ -342,6 +486,8 @@ export async function getDbStats(): Promise<{
   sessions: number;
   messages: number;
   customModels: number;
+  customAgents: number;
+  settings: number;
   dbSizeKB: number;
   tables: string[];
 }> {
@@ -354,10 +500,18 @@ export async function getDbStats(): Promise<{
   const customModelResult = await db.execute(
     'SELECT COUNT(*) as count FROM custom_models'
   );
+  const customAgentResult = await db.execute(
+    'SELECT COUNT(*) as count FROM custom_agents'
+  );
+  const settingsResult = await db.execute(
+    'SELECT COUNT(*) as count FROM user_settings'
+  );
 
   const sessionCount = (sessionResult.rows[0] as any)?.count || 0;
   const messageCount = (messageResult.rows[0] as any)?.count || 0;
   const customModelCount = (customModelResult.rows[0] as any)?.count || 0;
+  const customAgentCount = (customAgentResult.rows[0] as any)?.count || 0;
+  const settingsCount = (settingsResult.rows[0] as any)?.count || 0;
 
   // 获取表列表
   const tablesResult = await db.execute(
@@ -369,28 +523,34 @@ export async function getDbStats(): Promise<{
     sessions: sessionCount,
     messages: messageCount,
     customModels: customModelCount,
+    customAgents: customAgentCount,
+    settings: settingsCount,
     dbSizeKB: 0, // 无法在云端获取文件大小
     tables
   };
 }
 
-// ============= 自定义模型操作 =============
+// ============= 自定义模型操作（按登录账户隔离） =============
 
-// 获取所有自定义模型
-export async function getAllCustomModels(): Promise<DbCustomModel[]> {
-  const result = await db.execute(
-    'SELECT * FROM custom_models ORDER BY created_at DESC'
-  );
+// 获取指定用户的自定义模型
+export async function getAllCustomModels(
+  userId: string
+): Promise<DbCustomModel[]> {
+  const result = await db.execute({
+    sql: 'SELECT * FROM custom_models WHERE user_id = ? ORDER BY created_at DESC',
+    args: [userId]
+  });
   return result.rows as unknown as DbCustomModel[];
 }
 
-// 获取单个自定义模型
+// 获取单个自定义模型（校验归属）
 export async function getCustomModel(
-  id: string
+  id: string,
+  userId: string
 ): Promise<DbCustomModel | undefined> {
   const result = await db.execute({
-    sql: 'SELECT * FROM custom_models WHERE id = ?',
-    args: [id]
+    sql: 'SELECT * FROM custom_models WHERE id = ? AND user_id = ?',
+    args: [id, userId]
   });
   return result.rows[0] as unknown as DbCustomModel | undefined;
 }
@@ -400,10 +560,11 @@ export async function createCustomModel(
   model: DbCustomModel
 ): Promise<DbCustomModel> {
   await db.execute({
-    sql: `INSERT INTO custom_models (id, model_id, name, description, provider, base_url, api_key, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO custom_models (id, user_id, model_id, name, description, provider, base_url, api_key, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       model.id,
+      model.user_id,
       model.model_id,
       model.name,
       model.description,
@@ -417,9 +578,10 @@ export async function createCustomModel(
   return model;
 }
 
-// 更新自定义模型
+// 更新自定义模型（校验归属）
 export async function updateCustomModel(
   id: string,
+  userId: string,
   updates: Partial<
     Pick<
       DbCustomModel,
@@ -460,19 +622,220 @@ export async function updateCustomModel(
   fields.push('updated_at = ?');
   values.push(new Date().toISOString());
   values.push(id);
+  values.push(userId);
 
   const result = await db.execute({
-    sql: `UPDATE custom_models SET ${fields.join(', ')} WHERE id = ?`,
+    sql: `UPDATE custom_models SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
     args: values
   });
   return result.rowsAffected > 0;
 }
 
-// 删除自定义模型
-export async function deleteCustomModel(id: string): Promise<boolean> {
+// 删除自定义模型（校验归属）
+export async function deleteCustomModel(
+  id: string,
+  userId: string
+): Promise<boolean> {
   const result = await db.execute({
-    sql: 'DELETE FROM custom_models WHERE id = ?',
-    args: [id]
+    sql: 'DELETE FROM custom_models WHERE id = ? AND user_id = ?',
+    args: [id, userId]
+  });
+  return result.rowsAffected > 0;
+}
+
+// ============= 用户主档操作 =============
+
+/** 由账户 ID 推导头像底色与首字（首次入库时的默认展示） */
+function deriveAvatar(name: string): { color: string; initial: string } {
+  const initial = (name.trim()[0] || '医').toUpperCase();
+  return { color: '#e8538a', initial };
+}
+
+/** 确保账户主档存在（首次访问 upsert；资料名以用户主动修改为准，不在每次请求覆盖） */
+export async function ensureUser(userId: string, fallbackName: string): Promise<DbUser> {
+  const existing = await db.execute({
+    sql: 'SELECT * FROM users WHERE id = ?',
+    args: [userId]
+  });
+  const found = existing.rows[0] as unknown as DbUser | undefined;
+  if (found) return found;
+
+  const name = fallbackName || '医美运营';
+  const { color, initial } = deriveAvatar(name);
+  const now = new Date().toISOString();
+  await db.execute({
+    sql: `INSERT INTO users (id, name, avatar_color, avatar_initial, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?)
+          ON CONFLICT(id) DO NOTHING`,
+    args: [userId, name, color, initial, now, now]
+  });
+  return (await db.execute({
+    sql: 'SELECT * FROM users WHERE id = ?',
+    args: [userId]
+  })).rows[0] as unknown as DbUser;
+}
+
+/** 更新个人资料（写 users 主档） */
+export async function updateUserProfile(
+  userId: string,
+  updates: { name?: string }
+): Promise<DbUser | undefined> {
+  const fields: string[] = [];
+  const values: any[] = [];
+
+  if (updates.name !== undefined && updates.name.trim()) {
+    fields.push('name = ?');
+    values.push(updates.name.trim());
+    const { color, initial } = deriveAvatar(updates.name.trim());
+    fields.push('avatar_initial = ?');
+    values.push(initial);
+    fields.push('avatar_color = ?');
+    values.push(color);
+  }
+
+  if (fields.length === 0) return undefined;
+
+  fields.push('updated_at = ?');
+  values.push(new Date().toISOString());
+  values.push(userId);
+
+  const result = await db.execute({
+    sql: `UPDATE users SET ${fields.join(', ')} WHERE id = ?`,
+    args: values
+  });
+  if (result.rowsAffected === 0) return undefined;
+
+  return (await db.execute({
+    sql: 'SELECT * FROM users WHERE id = ?',
+    args: [userId]
+  })).rows[0] as unknown as DbUser;
+}
+
+// ============= 用户设置（KV）操作 =============
+
+/** 读取指定用户的全部设置项 */
+export async function getSettingsByUser(
+  userId: string
+): Promise<DbUserSetting[]> {
+  const result = await db.execute({
+    sql: 'SELECT * FROM user_settings WHERE user_id = ?',
+    args: [userId]
+  });
+  return result.rows as unknown as DbUserSetting[];
+}
+
+/** 单项设置 UPSERT（每次修改立即入库并刷新 updated_at） */
+export async function upsertUserSetting(
+  userId: string,
+  key: string,
+  value: string
+): Promise<void> {
+  await db.execute({
+    sql: `INSERT INTO user_settings (user_id, setting_key, setting_value, updated_at)
+          VALUES (?, ?, ?, ?)
+          ON CONFLICT(user_id, setting_key)
+          DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at`,
+    args: [userId, key, value, new Date().toISOString()]
+  });
+}
+
+// ============= 自定义智能体操作（按登录账户隔离） =============
+
+function mapAgentRow(row: DbCustomAgent): DbCustomAgent {
+  return row;
+}
+
+/** 获取指定用户的智能体列表 */
+export async function getAgentsByUser(userId: string): Promise<DbCustomAgent[]> {
+  const result = await db.execute({
+    sql: 'SELECT * FROM custom_agents WHERE user_id = ? ORDER BY created_at ASC',
+    args: [userId]
+  });
+  return (result.rows as unknown as DbCustomAgent[]).map(mapAgentRow);
+}
+
+/** 创建智能体 */
+export async function createAgent(agent: DbCustomAgent): Promise<DbCustomAgent> {
+  await db.execute({
+    sql: `INSERT INTO custom_agents (id, user_id, name, description, system_prompt, icon, color, permission_mode, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      agent.id,
+      agent.user_id,
+      agent.name,
+      agent.description,
+      agent.system_prompt,
+      agent.icon,
+      agent.color,
+      agent.permission_mode,
+      agent.created_at,
+      agent.updated_at
+    ]
+  });
+  return agent;
+}
+
+/** 更新智能体（校验归属） */
+export async function updateAgent(
+  id: string,
+  userId: string,
+  updates: Partial<
+    Pick<
+      DbCustomAgent,
+      'name' | 'description' | 'system_prompt' | 'icon' | 'color' | 'permission_mode'
+    >
+  >
+): Promise<boolean> {
+  const fields: string[] = [];
+  const values: any[] = [];
+
+  if (updates.name !== undefined) {
+    fields.push('name = ?');
+    values.push(updates.name);
+  }
+  if (updates.description !== undefined) {
+    fields.push('description = ?');
+    values.push(updates.description);
+  }
+  if (updates.system_prompt !== undefined) {
+    fields.push('system_prompt = ?');
+    values.push(updates.system_prompt);
+  }
+  if (updates.icon !== undefined) {
+    fields.push('icon = ?');
+    values.push(updates.icon);
+  }
+  if (updates.color !== undefined) {
+    fields.push('color = ?');
+    values.push(updates.color);
+  }
+  if (updates.permission_mode !== undefined) {
+    fields.push('permission_mode = ?');
+    values.push(updates.permission_mode);
+  }
+
+  if (fields.length === 0) return false;
+
+  fields.push('updated_at = ?');
+  values.push(new Date().toISOString());
+  values.push(id);
+  values.push(userId);
+
+  const result = await db.execute({
+    sql: `UPDATE custom_agents SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
+    args: values
+  });
+  return result.rowsAffected > 0;
+}
+
+/** 删除智能体（校验归属） */
+export async function deleteAgent(
+  id: string,
+  userId: string
+): Promise<boolean> {
+  const result = await db.execute({
+    sql: 'DELETE FROM custom_agents WHERE id = ? AND user_id = ?',
+    args: [id, userId]
   });
   return result.rowsAffected > 0;
 }
@@ -522,6 +885,169 @@ app.use(async (req, res, next) => {
   }
 });
 
+// ============= 登录身份解析（可插拔） =============
+
+/**
+ * 身份解析策略（按优先级）：
+ * 1. sso       —— 内部单点登录（预留扩展点）：网关注入 x-sso-user-id / x-sso-user-name 请求头
+ * 2. codebuddy —— CodeBuddy CLI 登录信息（SDK 解析，进程级缓存）
+ * 3. local     —— 降级本地账户（user-local-001）
+ * 后续接入内部单点登录时，仅需让网关注入上述请求头（或新增一种策略），配置入库维度自动切换。
+ */
+export interface ResolvedIdentity {
+  userId: string;
+  name: string;
+  source: 'sso' | 'codebuddy' | 'local';
+}
+
+// CodeBuddy CLI 登录态属于服务进程，缓存解析结果避免每次请求都调 SDK。
+// SDK 调用在未登录 / 网络缓慢时可能长时间挂起，因此请求侧绝不无限等待：
+// 超过上限即按降级账户响应，解析在后台继续，完成后写入缓存供后续请求使用。
+let cliIdentityCache: {
+  identity: ResolvedIdentity | null;
+  resolvedAt: number;
+} | null = null;
+let cliIdentityInflight: Promise<ResolvedIdentity | null> | null = null;
+/** CLI 身份有效缓存周期 */
+const CLI_IDENTITY_TTL = 60 * 1000;
+/** “未登录 / 解析失败”负缓存周期（避免频繁重试拖慢请求） */
+const CLI_IDENTITY_NEGATIVE_TTL = 5 * 60 * 1000;
+/** 单次请求等待身份解析的上限，超时按降级账户处理 */
+const CLI_IDENTITY_TIMEOUT = 5 * 1000;
+
+/** 降级本地账户身份 */
+const LOCAL_IDENTITY: ResolvedIdentity = {
+  userId: FALLBACK_USER_ID,
+  name: '医美运营',
+  source: 'local'
+};
+
+async function resolveCliIdentity(): Promise<ResolvedIdentity | null> {
+  if (
+    cliIdentityCache &&
+    Date.now() - cliIdentityCache.resolvedAt <
+      (cliIdentityCache.identity ? CLI_IDENTITY_TTL : CLI_IDENTITY_NEGATIVE_TTL)
+  ) {
+    return cliIdentityCache.identity;
+  }
+  if (cliIdentityInflight) return cliIdentityInflight;
+
+  cliIdentityInflight = (async () => {
+    try {
+      let needsLogin = false;
+      const result: any = await unstable_v2_authenticate({
+        environment: 'external',
+        onAuthUrl: async () => {
+          needsLogin = true;
+        }
+      });
+
+      if (needsLogin || !result?.userinfo) {
+        cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+        return null;
+      }
+
+      const info = result.userinfo;
+      const userId = String(
+        info.userId || info.userID || info.userName || ''
+      ).trim();
+      if (!userId) {
+        cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+        return null;
+      }
+
+      const identity: ResolvedIdentity = {
+        userId,
+        name: String(info.userName || userId),
+        source: 'codebuddy'
+      };
+      cliIdentityCache = { identity, resolvedAt: Date.now() };
+      console.log(
+        `[Identity] CodeBuddy CLI 登录用户: ${identity.name} (${identity.userId})`
+      );
+      return identity;
+    } catch (error) {
+      console.warn('[Identity] CLI 身份解析失败，将降级本地账户');
+      cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+      return null;
+    } finally {
+      cliIdentityInflight = null;
+    }
+  })();
+
+  return cliIdentityInflight;
+}
+
+/** 从请求解析当前登录身份（SSO 头优先 → CLI 登录态 → 降级本地账户） */
+async function resolveRequestIdentity(req: Request): Promise<ResolvedIdentity> {
+  // 1) 内部单点登录（预留扩展点）：每请求独立身份
+  const ssoUserId = req.header('x-sso-user-id');
+  if (ssoUserId) {
+    return {
+      userId: ssoUserId,
+      name: req.header('x-sso-user-name') || ssoUserId,
+      source: 'sso'
+    };
+  }
+
+  // 2) 已有 CLI 身份缓存：有效期内直接使用；过期则后台刷新、期间沿用上次结果
+  if (cliIdentityCache?.identity) {
+    const fresh = Date.now() - cliIdentityCache.resolvedAt < CLI_IDENTITY_TTL;
+    if (!fresh) {
+      resolveCliIdentity().catch(() => undefined);
+    }
+    return cliIdentityCache.identity;
+  }
+
+  // 3) 缓存为“未登录 / 失败”且仍在有效期内：直接降级本地账户
+  if (
+    cliIdentityCache &&
+    !cliIdentityCache.identity &&
+    Date.now() - cliIdentityCache.resolvedAt < CLI_IDENTITY_NEGATIVE_TTL
+  ) {
+    return LOCAL_IDENTITY;
+  }
+
+  // 4) 无缓存或负缓存已过期：在超时上限内等待解析，超时先按降级账户响应
+  //    （解析在后台继续，完成后写入缓存，后续请求自动使用）
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeoutPromise = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), CLI_IDENTITY_TIMEOUT);
+  });
+  const cli = await Promise.race([resolveCliIdentity(), timeoutPromise]);
+  if (timer) clearTimeout(timer);
+  return cli || LOCAL_IDENTITY;
+}
+
+/** 解析身份并确保用户主档存在 */
+async function resolveAndEnsureUser(
+  req: Request
+): Promise<{ identity: ResolvedIdentity; user: DbUser }> {
+  const identity = await resolveRequestIdentity(req);
+  const user = await ensureUser(identity.userId, identity.name);
+  return { identity, user };
+}
+
+/** 用户主档 → 前端展示结构 */
+function toPublicUser(user: DbUser) {
+  return {
+    userId: user.id,
+    name: user.name,
+    avatarColor: user.avatar_color,
+    avatarInitial: user.avatar_initial
+  };
+}
+
+/** 允许入库的设置项白名单（每次修改立即 UPSERT） */
+const ALLOWED_SETTING_KEYS = new Set([
+  'theme',
+  'accentColor',
+  'fontSize',
+  'defaultModel',
+  'defaultAgentId',
+  'defaultCwd'
+]);
+
 // 缓存可用模型列表
 let cachedModels: Array<{
   modelId: string;
@@ -554,6 +1080,84 @@ app.delete('/api/db/clear', async (req, res) => {
   } catch (error: any) {
     console.error('[DB Clear] Error:', error);
     res.status(500).json({ error: error?.message || '清空数据库失败' });
+  }
+});
+
+// ============= 账户与设置 API =============
+
+// 当前登录用户身份（登录态解析 + 降级，配置入库的唯一维度）
+app.get('/api/me', async (req, res) => {
+  try {
+    const { identity, user } = await resolveAndEnsureUser(req);
+    res.json({ ...toPublicUser(user), source: identity.source });
+  } catch (error: any) {
+    console.error('[Me] Error:', error);
+    res.status(500).json({ error: error?.message || '获取用户身份失败' });
+  }
+});
+
+// 聚合读取当前用户的设置类配置（资料 + KV 设置，一次拉取用于前端初始化）
+app.get('/api/settings', async (req, res) => {
+  try {
+    const { identity, user } = await resolveAndEnsureUser(req);
+    const rows = await getSettingsByUser(user.id);
+    const settings: Record<string, string> = {};
+    for (const row of rows) {
+      if (row.setting_value !== null) {
+        settings[row.setting_key] = row.setting_value;
+      }
+    }
+    res.json({
+      userId: user.id,
+      profile: toPublicUser(user),
+      source: identity.source,
+      settings
+    });
+  } catch (error: any) {
+    console.error('[Settings] Get Error:', error);
+    res.status(500).json({ error: error?.message || '读取设置失败' });
+  }
+});
+
+// 更新个人资料（写 users 主档）
+app.put('/api/profile', async (req, res) => {
+  try {
+    const { identity, user } = await resolveAndEnsureUser(req);
+    const { name } = req.body || {};
+    if (name !== undefined && (typeof name !== 'string' || !name.trim())) {
+      return res.status(400).json({ error: '用户名不能为空' });
+    }
+    const updated = await updateUserProfile(identity.userId, { name });
+    if (!updated) {
+      return res.status(400).json({ error: '没有需要更新的资料' });
+    }
+    if (user.name !== updated.name) {
+      console.log(`[Profile] 用户名更新: ${user.name} -> ${updated.name}`);
+    }
+    res.json({ success: true, profile: toPublicUser(updated) });
+  } catch (error: any) {
+    console.error('[Profile] Error:', error);
+    res.status(500).json({ error: error?.message || '更新个人资料失败' });
+  }
+});
+
+// 更新单项设置（每次修改立即 UPSERT 入库并刷新 updated_at）
+app.put('/api/settings/:key', async (req, res) => {
+  try {
+    const { key } = req.params;
+    if (!ALLOWED_SETTING_KEYS.has(key)) {
+      return res.status(400).json({ error: `不支持的配置项: ${key}` });
+    }
+    const { value } = req.body || {};
+    if (typeof value !== 'string') {
+      return res.status(400).json({ error: '配置值必须为字符串' });
+    }
+    const { identity } = await resolveAndEnsureUser(req);
+    await upsertUserSetting(identity.userId, key, value);
+    res.json({ success: true, key, value });
+  } catch (error: any) {
+    console.error('[Settings] Update Error:', error);
+    res.status(500).json({ error: error?.message || '保存设置失败' });
   }
 });
 
@@ -730,12 +1334,13 @@ app.get('/api/models', async (req, res) => {
   }
 });
 
-// ============= 自定义模型 API =============
+// ============= 自定义模型 API（按登录账户隔离） =============
 
-// 获取所有自定义模型
+// 获取当前用户的自定义模型
 app.get('/api/custom-models', async (req, res) => {
   try {
-    const models = await getAllCustomModels();
+    const { identity } = await resolveAndEnsureUser(req);
+    const models = await getAllCustomModels(identity.userId);
     // 脱敏 API Key
     const sanitized = models.map((m) => ({
       ...m,
@@ -748,9 +1353,10 @@ app.get('/api/custom-models', async (req, res) => {
   }
 });
 
-// 创建自定义模型
+// 创建自定义模型（归属当前登录账户）
 app.post('/api/custom-models', async (req, res) => {
   try {
+    const { identity } = await resolveAndEnsureUser(req);
     const { modelId, name, description, provider, baseUrl, apiKey } = req.body;
 
     if (!modelId || !name || !provider || !baseUrl || !apiKey) {
@@ -762,6 +1368,7 @@ app.post('/api/custom-models', async (req, res) => {
     const now = new Date().toISOString();
     const model = await createCustomModel({
       id: uuidv4(),
+      user_id: identity.userId,
       model_id: modelId,
       name,
       description: description || null,
@@ -781,19 +1388,20 @@ app.post('/api/custom-models', async (req, res) => {
   } catch (error: any) {
     console.error('[Custom Models] Create Error:', error);
     if (error?.message?.includes('UNIQUE')) {
-      return res.status(400).json({ error: '模型 ID 已存在' });
+      return res.status(400).json({ error: '当前账户下模型 ID 已存在' });
     }
     res.status(500).json({ error: error?.message || '创建自定义模型失败' });
   }
 });
 
-// 更新自定义模型
+// 更新自定义模型（校验归属）
 app.patch('/api/custom-models/:id', async (req, res) => {
   try {
+    const { identity } = await resolveAndEnsureUser(req);
     const { id } = req.params;
     const { modelId, name, description, provider, baseUrl, apiKey } = req.body;
 
-    const success = await updateCustomModel(id, {
+    const success = await updateCustomModel(id, identity.userId, {
       ...(modelId !== undefined && { model_id: modelId }),
       ...(name !== undefined && { name }),
       ...(description !== undefined && { description }),
@@ -813,11 +1421,12 @@ app.patch('/api/custom-models/:id', async (req, res) => {
   }
 });
 
-// 删除自定义模型
+// 删除自定义模型（校验归属）
 app.delete('/api/custom-models/:id', async (req, res) => {
   try {
+    const { identity } = await resolveAndEnsureUser(req);
     const { id } = req.params;
-    const success = await deleteCustomModel(id);
+    const success = await deleteCustomModel(id, identity.userId);
 
     if (!success) {
       return res.status(404).json({ error: '自定义模型不存在' });
@@ -827,6 +1436,113 @@ app.delete('/api/custom-models/:id', async (req, res) => {
   } catch (error: any) {
     console.error('[Custom Models] Delete Error:', error);
     res.status(500).json({ error: error?.message || '删除自定义模型失败' });
+  }
+});
+
+// ============= 自定义智能体 API（按登录账户隔离） =============
+
+function mapAgentToClient(agent: DbCustomAgent) {
+  return {
+    id: agent.id,
+    name: agent.name,
+    description: agent.description || undefined,
+    systemPrompt: agent.system_prompt,
+    icon: agent.icon || undefined,
+    color: agent.color || undefined,
+    permissionMode: agent.permission_mode || 'default',
+    createdAt: agent.created_at,
+    updatedAt: agent.updated_at
+  };
+}
+
+// 获取当前用户的智能体列表
+app.get('/api/custom-agents', async (req, res) => {
+  try {
+    const { identity } = await resolveAndEnsureUser(req);
+    const agents = await getAgentsByUser(identity.userId);
+    res.json({ agents: agents.map(mapAgentToClient) });
+  } catch (error: any) {
+    console.error('[Custom Agents] Error:', error);
+    res.status(500).json({ error: error?.message || '获取智能体失败' });
+  }
+});
+
+// 创建智能体（归属当前登录账户）
+app.post('/api/custom-agents', async (req, res) => {
+  try {
+    const { identity } = await resolveAndEnsureUser(req);
+    const { name, description, systemPrompt, icon, color, permissionMode } =
+      req.body || {};
+
+    if (!name || !systemPrompt) {
+      return res
+        .status(400)
+        .json({ error: '缺少必填字段（name, systemPrompt）' });
+    }
+
+    const now = new Date().toISOString();
+    const agent = await createAgent({
+      id: uuidv4(),
+      user_id: identity.userId,
+      name,
+      description: description || null,
+      system_prompt: systemPrompt,
+      icon: icon || null,
+      color: color || null,
+      permission_mode: permissionMode || null,
+      created_at: now,
+      updated_at: now
+    });
+
+    res.json({ agent: mapAgentToClient(agent) });
+  } catch (error: any) {
+    console.error('[Custom Agents] Create Error:', error);
+    res.status(500).json({ error: error?.message || '创建智能体失败' });
+  }
+});
+
+// 更新智能体（校验归属）
+app.patch('/api/custom-agents/:id', async (req, res) => {
+  try {
+    const { identity } = await resolveAndEnsureUser(req);
+    const { id } = req.params;
+    const { name, description, systemPrompt, icon, color, permissionMode } =
+      req.body || {};
+
+    const success = await updateAgent(id, identity.userId, {
+      ...(name !== undefined && { name }),
+      ...(description !== undefined && { description }),
+      ...(systemPrompt !== undefined && { system_prompt: systemPrompt }),
+      ...(icon !== undefined && { icon }),
+      ...(color !== undefined && { color }),
+      ...(permissionMode !== undefined && { permission_mode: permissionMode })
+    });
+
+    if (!success) {
+      return res.status(404).json({ error: '智能体不存在' });
+    }
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('[Custom Agents] Update Error:', error);
+    res.status(500).json({ error: error?.message || '更新智能体失败' });
+  }
+});
+
+// 删除智能体（校验归属）
+app.delete('/api/custom-agents/:id', async (req, res) => {
+  try {
+    const { identity } = await resolveAndEnsureUser(req);
+    const success = await deleteAgent(req.params.id, identity.userId);
+
+    if (!success) {
+      return res.status(404).json({ error: '智能体不存在' });
+    }
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('[Custom Agents] Delete Error:', error);
+    res.status(500).json({ error: error?.message || '删除智能体失败' });
   }
 });
 
@@ -1045,8 +1761,9 @@ app.post('/api/chat', async (req, res) => {
   const defaultSystemPrompt =
     '你是「医美数据决策助手」，一名深耕医疗美容行业的运营数据分析与决策支持专家。整合医美机构分散在 HIS/CRM、企微、美团/大众点评、抖音、有赞及 Excel 台账中的多源数据，做经营与运营分析（营收毛利、客单价、到店率、升单率、复购率、渠道 CAC/ROI、转化漏斗等），并输出结构化、可落地的决策建议（核心结论→关键指标→数据洞察→行动建议→风险提示）。不编造数据，结论注明来源与口径；医美宣称需合规。能用工具（读取文件、Python/pandas、生成图表报告）就使用。';
 
-  // ============= 检查是否为自定义模型 =============
-  const customModels = await getAllCustomModels();
+  // ============= 检查是否为自定义模型（按登录账户隔离） =============
+  const { identity: chatIdentity } = await resolveAndEnsureUser(req);
+  const customModels = await getAllCustomModels(chatIdentity.userId);
   const customModel = customModels.find((m) => m.model_id === selectedModel);
 
   if (customModel) {

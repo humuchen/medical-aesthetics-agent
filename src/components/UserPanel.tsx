@@ -2,7 +2,7 @@ import { Settings, Info, MessageSquareText, LogOut } from 'lucide-react';
 import { Glass } from 'glisse';
 import { toast } from './ui/Toast';
 import { APP_CONFIG } from '../config';
-import { USER_INFO } from '../constants/user';
+import { useSettings, IDENTITY_SOURCE_LABELS } from '../contexts/SettingsContext';
 
 interface UserPanelProps {
   /** 打开设置弹框 */
@@ -17,6 +17,8 @@ interface UserPanelProps {
  * 头部：头像 + 用户名；中间：设置 / 版本 / 意见反馈；底部：退出登录
  */
 export function UserPanel({ onOpenSettings, onAction }: UserPanelProps) {
+  const { identity } = useSettings();
+
   const finish = (after?: () => void) => {
     onAction();
     after?.();
@@ -37,23 +39,23 @@ export function UserPanel({ onOpenSettings, onAction }: UserPanelProps) {
         <div
           className="w-10 h-10 rounded-full flex items-center justify-center text-white text-base font-bold flex-shrink-0"
           style={{
-            background: `linear-gradient(135deg, ${USER_INFO.avatarColor}, var(--app-accent))`
+            background: `linear-gradient(135deg, ${identity.avatarColor}, var(--app-accent))`
           }}
         >
-          {USER_INFO.avatarInitial}
+          {identity.avatarInitial}
         </div>
         <div className="min-w-0">
           <div
             className="text-sm font-semibold truncate"
             style={{ color: 'var(--app-text)' }}
           >
-            {USER_INFO.name}
+            {identity.name}
           </div>
           <div
             className="text-xs"
             style={{ color: 'var(--app-text-placeholder)' }}
           >
-            本地账户
+            {IDENTITY_SOURCE_LABELS[identity.source]}
           </div>
         </div>
       </div>

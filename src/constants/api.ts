@@ -14,8 +14,20 @@ export const API_PATHS = {
   /** 模型列表接口 */
   models: '/api/models',
 
-  /** 自定义模型接口 */
+  /** 自定义模型接口（按登录账户隔离） */
   customModels: '/api/custom-models',
+
+  /** 自定义智能体接口（按登录账户隔离） */
+  customAgents: '/api/custom-agents',
+
+  /** 当前登录用户身份 */
+  me: '/api/me',
+
+  /** 设置聚合读取 / 单项更新（按登录账户隔离） */
+  settings: '/api/settings',
+
+  /** 个人资料更新（写 users 主档） */
+  profile: '/api/profile',
 
   /** 检查登录状态 */
   checkLogin: '/api/check-login',

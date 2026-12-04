@@ -11,6 +11,8 @@ interface DbStats {
   sessions: number;
   messages: number;
   customModels: number;
+  customAgents: number;
+  settings: number;
   dbSizeKB: number;
   tables: string[];
 }
@@ -68,11 +70,13 @@ export function DatabaseTab() {
       {dbStats ? (
         <div className="space-y-4">
           {/* 统计卡片 */}
-          <div className="grid grid-cols-4 gap-3">
+          <div className="grid grid-cols-3 gap-3">
             {[
               { value: dbStats.sessions, label: '会话' },
               { value: dbStats.messages, label: '消息' },
               { value: dbStats.customModels, label: '自定义模型' },
+              { value: dbStats.customAgents, label: '自定义智能体' },
+              { value: dbStats.settings, label: '账户设置项' },
               {
                 value:
                   dbStats.dbSizeKB >= 1024

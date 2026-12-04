@@ -19,9 +19,14 @@ import { PERMISSION_MODES } from '../../constants/permission';
 
 interface AgentsTabProps {
   agents: CustomAgent[];
-  onAdd: (agent: Omit<CustomAgent, 'id' | 'createdAt' | 'updatedAt'>) => CustomAgent;
-  onUpdate: (id: string, updates: Partial<Omit<CustomAgent, 'id' | 'createdAt'>>) => void;
-  onDelete: (id: string) => void;
+  onAdd: (
+    agent: Omit<CustomAgent, 'id' | 'createdAt' | 'updatedAt'>
+  ) => Promise<CustomAgent>;
+  onUpdate: (
+    id: string,
+    updates: Partial<Omit<CustomAgent, 'id' | 'createdAt'>>
+  ) => Promise<void>;
+  onDelete: (id: string) => Promise<void>;
 }
 
 /** 智能体设置（迁移自原「设置页 → Agent 配置」） */
@@ -80,17 +85,17 @@ export function AgentsTab({ agents, onAdd, onUpdate, onDelete }: AgentsTabProps)
     setIsCreating(true);
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (!formData.name.trim() || !formData.systemPrompt.trim()) {
       toast.warning('请填写名称和系统提示词');
       return;
     }
     try {
       if (editingAgent) {
-        onUpdate(editingAgent.id, formData);
+        await onUpdate(editingAgent.id, formData);
         toast.success('智能体已更新');
       } else {
-        onAdd(formData);
+        await onAdd(formData);
         toast.success('智能体已创建');
       }
       resetForm();
@@ -301,8 +306,11 @@ export function AgentsTab({ agents, onAdd, onUpdate, onDelete }: AgentsTabProps)
                             />
                           </Tooltip>
                           <Popconfirm content="确定删除这个智能体吗？" onConfirm={() => {
-                            onDelete(agent.id);
-                            toast.success('智能体已删除');
+                            onDelete(agent.id)
+                              .then(() => toast.success('智能体已删除'))
+                              .catch((error: any) =>
+                                toast.error(error?.message || '删除失败，请重试')
+                              );
                           }}>
                             <Button variant="glass" className="glisse-text-button" size="sm" icon={<DeleteIcon />} />
                           </Popconfirm>

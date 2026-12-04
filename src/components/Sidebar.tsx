@@ -4,7 +4,7 @@ import { Plus, ChevronDown, Trash2, ChevronUp } from 'lucide-react';
 import { Tooltip } from './ui/Tooltip';
 import { Popconfirm } from './ui/Popconfirm';
 import { APP_CONFIG } from '../config';
-import { USER_INFO } from '../constants/user';
+import { useSettings } from '../contexts/SettingsContext';
 import { Session } from '../types';
 import { UserPanel } from './UserPanel';
 
@@ -41,6 +41,8 @@ export function Sidebar({
   onDeleteSession,
   onOpenSettings
 }: SidebarProps) {
+  // 登录身份（由服务端解析，配置中心提供）
+  const { identity } = useSettings();
   // 「最近」分组展开状态
   const [recentExpanded, setRecentExpanded] = useState(true);
   // 用户面板展开状态
@@ -240,16 +242,16 @@ export function Sidebar({
           <div
             className="w-6 h-6 rounded-full flex items-center justify-center text-white text-sm font-bold flex-shrink-0"
             style={{
-              background: `linear-gradient(135deg, ${USER_INFO.avatarColor}, var(--app-accent))`
+              background: `linear-gradient(135deg, ${identity.avatarColor}, var(--app-accent))`
             }}
           >
-            {USER_INFO.avatarInitial}
+            {identity.avatarInitial}
           </div>
           <span
             className="flex-1 text-left text-sm font-medium truncate"
             style={{ color: 'var(--app-text)' }}
           >
-            {USER_INFO.name}
+            {identity.name}
           </span>
         </Button>
       </div>

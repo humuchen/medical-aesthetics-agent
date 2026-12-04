@@ -1,8 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useEffect, useCallback, useMemo } from 'react';
 import type { MouseEvent } from 'react';
 import { Theme } from '../types';
-
-const STORAGE_KEY = 'theme';
+import { useSettings } from '../contexts/SettingsContext';
 
 type ViewTransitionLike = {
   ready: Promise<void>;
@@ -14,36 +13,56 @@ type ViewTransitionDocument = Document & {
   ) => ViewTransitionLike;
 };
 
-export function useTheme() {
-  const [theme, setTheme] = useState<Theme>(() => {
-    const saved = localStorage.getItem(STORAGE_KEY);
-    return (saved as Theme) || (window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
-  });
+/** 应用主题到 DOM：class 供 Tailwind 使用，data-theme 供 Glisse 使用 */
+function applyTheme(theme: Theme) {
+  const root = document.documentElement;
+  if (theme === 'dark') {
+    root.classList.add('dark');
+    root.setAttribute('data-theme', 'dark');
+  } else {
+    root.classList.remove('dark');
+    root.setAttribute('data-theme', 'light');
+  }
+}
 
-  // 应用主题到 DOM：class 供 Tailwind 使用，data-theme 供 Glisse 使用
+/**
+ * 主题模式：以登录账户入库配置为准，每次切换立即 UPSERT 入库；
+ * 未设置过主题时跟随系统偏好（不写库）。
+ */
+export function useTheme() {
+  const { settings, updateSetting } = useSettings();
+
+  const theme: Theme = useMemo(() => {
+    const stored = settings.theme;
+    if (stored === 'dark' || stored === 'light') return stored;
+    return window.matchMedia('(prefers-color-scheme: dark)').matches
+      ? 'dark'
+      : 'light';
+  }, [settings.theme]);
+
+  // 主题变化时应用到 DOM
   useEffect(() => {
-    const root = document.documentElement;
-    if (theme === 'dark') {
-      root.classList.add('dark');
-      root.setAttribute('data-theme', 'dark');
-    } else {
-      root.classList.remove('dark');
-      root.setAttribute('data-theme', 'light');
-    }
-    localStorage.setItem(STORAGE_KEY, theme);
+    applyTheme(theme);
   }, [theme]);
 
-  // 监听系统主题变化
+  // 监听系统主题变化：仅在账户未显式设置主题时跟随
   useEffect(() => {
     const mediaQuery = window.matchMedia('(prefers-color-scheme: dark)');
     const handleChange = (e: MediaQueryListEvent) => {
-      if (!localStorage.getItem(STORAGE_KEY)) {
-        setTheme(e.matches ? 'dark' : 'light');
+      if (!settings.theme) {
+        applyTheme(e.matches ? 'dark' : 'light');
       }
     };
     mediaQuery.addEventListener('change', handleChange);
     return () => mediaQuery.removeEventListener('change', handleChange);
-  }, []);
+  }, [settings.theme]);
+
+  const setTheme = useCallback(
+    (nextTheme: Theme) => {
+      updateSetting('theme', nextTheme);
+    },
+    [updateSetting],
+  );
 
   const toggleTheme = useCallback((event?: MouseEvent<HTMLElement>) => {
     const nextTheme = theme === 'light' ? 'dark' : 'light';
@@ -68,15 +87,8 @@ export function useTheme() {
     );
 
     const transition = transitionDocument.startViewTransition(() => {
-      const root = document.documentElement;
-      if (nextTheme === 'dark') {
-        root.classList.add('dark');
-        root.setAttribute('data-theme', 'dark');
-      } else {
-        root.classList.remove('dark');
-        root.setAttribute('data-theme', 'light');
-      }
-      localStorage.setItem(STORAGE_KEY, nextTheme);
+      // 立即应用 DOM 以配合圆形扩散动画；状态随后经设置中心入库
+      applyTheme(nextTheme);
       setTheme(nextTheme);
     });
 
@@ -99,7 +111,7 @@ export function useTheme() {
       .catch(() => {
         // 过渡被打断时静默处理，主题已应用
       });
-  }, [theme]);
+  }, [theme, setTheme]);
 
   return {
     theme,

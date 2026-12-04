@@ -1,6 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-
-const STORAGE_KEY = 'accent-color';
+import { useCallback, useEffect } from 'react';
+import { useSettings } from '../contexts/SettingsContext';
 
 /** 强调色预设（与「设置 - 个性化」面板共用） */
 export const ACCENT_PRESETS = [
@@ -53,12 +52,13 @@ function clearAccentVars() {
 }
 
 /**
- * 强调色：选中后立即应用到界面并持久化，刷新后自动恢复
+ * 强调色：以登录账户入库配置为准，选择 / 重置后立即入库，刷新后自动恢复
  */
 export function useAccentColor() {
-  const [accentColor, setAccentColorState] = useState<string | null>(() =>
-    localStorage.getItem(STORAGE_KEY)
-  );
+  const { settings, updateSetting } = useSettings();
+
+  // 空字符串表示恢复默认（未设置）
+  const accentColor = settings.accentColor || null;
 
   useEffect(() => {
     if (accentColor) {
@@ -68,15 +68,16 @@ export function useAccentColor() {
     }
   }, [accentColor]);
 
-  const setAccentColor = useCallback((color: string) => {
-    localStorage.setItem(STORAGE_KEY, color);
-    setAccentColorState(color);
-  }, []);
+  const setAccentColor = useCallback(
+    (color: string) => {
+      updateSetting('accentColor', color);
+    },
+    [updateSetting]
+  );
 
   const resetAccentColor = useCallback(() => {
-    localStorage.removeItem(STORAGE_KEY);
-    setAccentColorState(null);
-  }, []);
+    updateSetting('accentColor', '');
+  }, [updateSetting]);
 
   return { accentColor, setAccentColor, resetAccentColor };
 }

@@ -1,7 +1,7 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { Model, CustomModel } from '../types';
-import { STORAGE_KEYS } from '../constants/storage';
 import { API_PATHS } from '../constants/api';
+import { useSettings } from '../contexts/SettingsContext';
 
 // 将 CustomModel 转为 Model
 function customModelToModel(cm: CustomModel): Model {
@@ -14,11 +14,24 @@ function customModelToModel(cm: CustomModel): Model {
 }
 
 export function useModels() {
+  const { ready, settings, updateSetting } = useSettings();
   const [models, setModels] = useState<Model[]>([]);
   const [customModels, setCustomModels] = useState<CustomModel[]>([]);
-  const [selectedModel, setSelectedModel] = useState<string>(() => {
-    return localStorage.getItem(STORAGE_KEYS.defaultModel) || '';
-  });
+  const [selectedModel, setSelectedModelState] = useState<string>('');
+
+  // 账户默认模型加载后应用（以服务端为准）
+  const appliedDefaultRef = useRef(false);
+  useEffect(() => {
+    if (!ready || appliedDefaultRef.current) return;
+    appliedDefaultRef.current = true;
+    if (settings.defaultModel) {
+      setSelectedModelState(settings.defaultModel);
+    }
+  }, [ready, settings.defaultModel]);
+
+  const setSelectedModel = useCallback((modelId: string) => {
+    setSelectedModelState(modelId);
+  }, []);
 
   const fetchCustomModels = useCallback(async () => {
     try {
@@ -58,13 +71,10 @@ export function useModels() {
       const allModels = [...customModelList, ...apiModels];
       setModels(allModels);
 
+      // 无选中模型时的兜底选择（仅本地，账户默认模型以显式修改入库为准）
       if (allModels.length > 0 && !selectedModel) {
-        const savedDefault = localStorage.getItem(STORAGE_KEYS.defaultModel);
-        const modelToUse = savedDefault && allModels.some(m => m.modelId === savedDefault)
-          ? savedDefault
-          : (apiRes.defaultModel || allModels[0].modelId);
-        setSelectedModel(modelToUse);
-        localStorage.setItem(STORAGE_KEYS.defaultModel, modelToUse);
+        const modelToUse = apiRes.defaultModel || allModels[0].modelId;
+        setSelectedModelState(modelToUse);
       }
     } catch (error) {
       console.error('Failed to fetch models:', error);
@@ -74,6 +84,7 @@ export function useModels() {
   // 初始加载
   useEffect(() => {
     fetchModels();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return {
@@ -83,5 +94,12 @@ export function useModels() {
     setSelectedModel,
     fetchModels,
     fetchCustomModels,
+    /** 新对话中显式修改模型时调用：同步更新“默认模型”配置入库 */
+    persistDefaultModel: useCallback(
+      (modelId: string) => {
+        updateSetting('defaultModel', modelId);
+      },
+      [updateSetting],
+    ),
   };
 }

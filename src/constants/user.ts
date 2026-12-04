@@ -1,13 +1,14 @@
 /**
- * 当前用户信息（原型阶段使用本地模拟数据）
+ * 账户兜底常量
+ * 真实身份由服务端 /api/me 解析（SSO / CodeBuddy CLI / 本地降级），
+ * 此文件仅作为身份加载完成前的展示兜底。
  */
-export const USER_INFO = {
-  /** 用户名 */
+
+/** 本地降级账户 ID（与服务端 FALLBACK_USER_ID 保持一致） */
+export const FALLBACK_USER_ID = 'user-local-001';
+
+/** 身份加载前的默认资料 */
+export const DEFAULT_USER_INFO = {
   name: '医美运营',
-
-  /** 头像底色 */
   avatarColor: '#e8538a',
-
-  /** 头像文字 */
-  avatarInitial: '医',
 } as const;

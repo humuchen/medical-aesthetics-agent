@@ -34,12 +34,12 @@ interface SettingsDialogProps {
   agents: CustomAgent[];
   onAddAgent: (
     agent: Omit<CustomAgent, 'id' | 'createdAt' | 'updatedAt'>
-  ) => CustomAgent;
+  ) => Promise<CustomAgent>;
   onUpdateAgent: (
     id: string,
     updates: Partial<Omit<CustomAgent, 'id' | 'createdAt'>>
-  ) => void;
-  onDeleteAgent: (id: string) => void;
+  ) => Promise<void>;
+  onDeleteAgent: (id: string) => Promise<void>;
   customModels: CustomModel[];
   onSaveCustomModel: (
     values: ModelFormValues,
