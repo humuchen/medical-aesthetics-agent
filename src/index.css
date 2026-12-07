@@ -1069,7 +1069,7 @@ button:disabled {
 .lg-sidebar-wrapper:has(> .lg-sidebar[data-mobile])
   .lg-sidebar-bar
   > .lg-sidebar-trigger {
-  top: 16px;
+  top: 0;
 }
 
 /* ===== 设置弹框移动端 Sheet：顶部横向 tab 栏 ===== */
