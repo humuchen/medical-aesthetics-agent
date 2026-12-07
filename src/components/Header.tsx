@@ -50,7 +50,7 @@ export function Header({
         paddingLeft: 'calc(1rem + var(--lg-sidebar-trigger-room, 0px))'
       }}
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-3 min-w-0 flex-1">
         {!currentSession && currentAgent && (
           <div
             className="w-7 h-7 rounded-lg flex items-center justify-center"
@@ -76,7 +76,7 @@ export function Header({
           </Tag>
         )}
       </div>
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-2 flex-shrink-0">
         <Tooltip
           content={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
           placement="bottom"

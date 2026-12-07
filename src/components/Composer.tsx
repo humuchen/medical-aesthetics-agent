@@ -505,7 +505,7 @@ export function Composer({
                 aria-label="权限模式"
                 style={{ gap: 5 }}
               >
-                <span>{currentModeConfig.label}</span>
+                <span className="perm-mode-label">{currentModeConfig.label}</span>
                 <ChevronUp
                   size={12}
                   className="transition-transform duration-150"
@@ -579,7 +579,7 @@ export function Composer({
           </div>
 
           {/* 右侧：语音 / 模型选择 / 发送 */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
             <ModelPicker
               models={models}
               selectedModel={selectedModel}

@@ -785,6 +785,7 @@ html[data-theme='dark'] .chat-markdown :not(pre) > code {
 /* 表格包裹层：内容超宽时横向滚动；桌面端表格不超宽时无滚动条，展示不变 */
 .md-table-wrap {
   width: 100%;
+  max-width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1058,6 +1059,55 @@ button:disabled {
   padding-left: 56px;
 }
 
+/* 移动端浮层模式下，折叠按钮下移与页头标题垂直居中对齐（原贴顶偏上） */
+.lg-sidebar-wrapper:has(> .lg-sidebar[data-mobile]) .lg-sidebar-bar
+  > .lg-sidebar-trigger {
+  top: 16px;
+}
+
+/* ===== 设置弹框移动端 Sheet：顶部横向 tab 栏 ===== */
+.settings-sheet-tabs {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 12px;
+  margin-bottom: 4px;
+  scrollbar-width: none;
+}
+
+.settings-sheet-tabs::-webkit-scrollbar {
+  display: none;
+}
+
+.settings-sheet-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  padding: 7px 14px;
+  border-radius: 9999px;
+  border: none;
+  font: inherit;
+  font-size: 13px;
+  white-space: nowrap;
+  background: var(--lg-glass);
+  color: var(--app-text-muted);
+  box-shadow: inset 0 0 0 0.5px var(--lg-edge);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.settings-sheet-tab--active {
+  background: var(--app-accent-soft);
+  color: var(--app-accent);
+}
+
+/* Sheet（移动端模型选择等）内复用统一下拉行样式：显式承接主题文字色/字号 */
+.lg-sheet .glass-dropdown__list {
+  color: var(--app-text);
+  font-size: 14px;
+}
+
 /* ===== 统一下拉弹层：对齐 glisse Combobox 卡片效果（毛玻璃 + 圆角胶囊高亮行） =====
    配合 <Glass> 使用；卡片圆角 20、列表 padding 6、行高 32、行圆角 14，
    参数取自 glisse .lg-combobox-card / .lg-menu-item / .lg-menu-plate */
@@ -1260,10 +1310,15 @@ button:disabled {
     justify-content: flex-start;
   }
 
-  /* 聊天内表格：保证最小列宽，配合 .md-table-wrap 横向滚动，避免逐字竖排 */
+  /* 聊天内表格：均分列宽完整显示（长文本自动换行），不再被屏幕右缘裁切；
+     超多列表格仍可经 .md-table-wrap 横向滚动兜底 */
+  .chat-markdown table {
+    table-layout: fixed;
+  }
+
   .chat-markdown th,
   .chat-markdown td {
-    min-width: 7em;
+    overflow-wrap: break-word;
   }
 
   /* 统一下拉弹层不超出视口 */
@@ -1273,6 +1328,11 @@ button:disabled {
 
   /* 模型下拉：窄屏只保留模型名，模型 ID 收起 */
   .model-picker-id {
+    display: none;
+  }
+
+  /* 权限模式按钮：窄屏只留盾牌图标，为发送按钮留出空间 */
+  .perm-mode-label {
     display: none;
   }
 }
