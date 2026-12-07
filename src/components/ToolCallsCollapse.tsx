@@ -25,6 +25,7 @@ import {
   Zap
 } from 'lucide-react';
 import { ToolCall } from '../types';
+import { TOOL_COLOR } from '../constants/toolVisuals';
 
 interface ToolCallsCollapseProps {
   toolCalls: ToolCall[];
@@ -32,6 +33,7 @@ interface ToolCallsCollapseProps {
 }
 
 // 工具图标映射 - 根据 SDK 实际返回的工具名（截图显示为 PascalCase）
+// 颜色取自统一语义色板 constants/toolVisuals.ts
 const getToolIcon = (toolName: string) => {
   const name = toolName.toLowerCase();
   
@@ -41,47 +43,47 @@ const getToolIcon = (toolName: string) => {
   }
   // Bash 命令执行
   if (name === 'bash') {
-    return { icon: Terminal, color: 'var(--app-text-muted)' };
+    return { icon: Terminal, color: TOOL_COLOR.execute };
   }
   // Web 搜索
   if (name === 'websearch') {
-    return { icon: Search, color: '#1890ff' };
+    return { icon: Search, color: TOOL_COLOR.web };
   }
   // Web 抓取
   if (name === 'webfetch') {
-    return { icon: Globe, color: '#52c41a' };
+    return { icon: Globe, color: TOOL_COLOR.read };
   }
   // 写入文件
   if (name === 'write') {
-    return { icon: FileText, color: '#fa8c16' };
+    return { icon: FileText, color: TOOL_COLOR.write };
   }
   // 读取文件
   if (name === 'read' || name === 'readfile') {
-    return { icon: Eye, color: '#722ed1' };
+    return { icon: Eye, color: TOOL_COLOR.read };
   }
   // 编辑文件
   if (name === 'edit' || name === 'editfile') {
-    return { icon: Edit, color: '#fa8c16' };
+    return { icon: Edit, color: TOOL_COLOR.write };
   }
   // 删除文件
   if (name === 'delete' || name === 'deletefile') {
-    return { icon: Trash2, color: '#ff4d4f' };
+    return { icon: Trash2, color: TOOL_COLOR.execute };
   }
   // 搜索
   if (name === 'search' || name === 'grep') {
-    return { icon: FolderSearch, color: '#13c2c2' };
+    return { icon: FolderSearch, color: TOOL_COLOR.search };
   }
   // 列出目录
   if (name === 'listdir' || name === 'ls') {
-    return { icon: FolderSearch, color: '#13c2c2' };
+    return { icon: FolderSearch, color: TOOL_COLOR.list };
   }
   // 图片生成
   if (name === 'imagegen') {
-    return { icon: Image, color: '#f5222d' };
+    return { icon: Image, color: TOOL_COLOR.image };
   }
   // 任务
   if (name === 'task') {
-    return { icon: Zap, color: '#faad14' };
+    return { icon: Zap, color: TOOL_COLOR.task };
   }
   
   // 默认图标
@@ -354,7 +356,7 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
               className="flex-1 text-sm font-medium"
               style={{ color: 'var(--app-text)' }}
             >
-              搜索: <span style={{ color: '#1890ff' }}>{query || '...'}</span>
+              搜索: <span style={{ color: TOOL_COLOR.web }}>{query || '...'}</span>
             </span>
             <span
               className="text-xs"
@@ -489,7 +491,7 @@ export function ToolCallsCollapse({ toolCalls, isStreaming = false }: ToolCallsC
               style={{ color: 'var(--app-text)' }}
               title={filePath}
             >
-              写入 <span style={{ color: '#fa8c16' }}>{fileName}</span>
+              写入 <span style={{ color: TOOL_COLOR.write }}>{fileName}</span>
             </span>
             <span
               className="text-xs"

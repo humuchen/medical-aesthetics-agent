@@ -58,6 +58,8 @@ interface SettingsContextValue {
   ) => void;
   /** 更新个人资料（写 users 主档），成功后同步本地身份 */
   updateProfile: (updates: { name?: string }) => Promise<boolean>;
+  /** 重新拉取当前身份（登录态变化后调用，同步个人主页与侧边栏展示） */
+  refreshIdentity: () => Promise<boolean>;
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null);
@@ -234,9 +236,35 @@ export function SettingsProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  /** 重新拉取当前身份（登录态变化后调用） */
+  const refreshIdentity = useCallback(async () => {
+    try {
+      const res = await fetch(API_PATHS.me);
+      if (!res.ok) return false;
+      const me = await res.json();
+      setIdentity({
+        userId: me.userId,
+        name: me.name,
+        avatarColor: me.avatarColor,
+        avatarInitial: me.avatarInitial,
+        source: me.source
+      });
+      return true;
+    } catch {
+      return false;
+    }
+  }, []);
+
   const value = useMemo(
-    () => ({ ready, identity, settings, updateSetting, updateProfile }),
-    [ready, identity, settings, updateSetting, updateProfile]
+    () => ({
+      ready,
+      identity,
+      settings,
+      updateSetting,
+      updateProfile,
+      refreshIdentity
+    }),
+    [ready, identity, settings, updateSetting, updateProfile, refreshIdentity]
   );
 
   return (

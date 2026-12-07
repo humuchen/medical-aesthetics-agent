@@ -5,6 +5,7 @@ import {
   CircleCheck,
   CircleX,
   Code,
+  Copy,
   FileText,
   FolderOpen,
   ListTodo,
@@ -30,6 +31,7 @@ export const ChevronUpIcon = ChevronUp;
 export const CheckCircleFilledIcon = CircleCheck;
 export const CloseCircleFilledIcon = CircleX;
 export const Code1Icon = Code;
+export const CopyIcon = Copy;
 export const DeleteIcon = Trash2;
 export const EditIcon = Pencil;
 export const FileIcon = FileText;

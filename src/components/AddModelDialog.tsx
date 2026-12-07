@@ -5,6 +5,7 @@ import { ExternalLink, Eye, EyeOff } from 'lucide-react';
 import { Select } from './ui/Select';
 import { toast } from './ui/Toast';
 import { MODEL_PROVIDERS, DEFAULT_BASE_URL } from '../constants/model';
+import { API_PATHS } from '../constants/api';
 import { CustomModel } from '../types';
 
 export interface ModelFormValues {
@@ -63,7 +64,7 @@ export function AddModelDialog({
         modelId: editing.modelId,
         name: editing.name,
         description: editing.description || '',
-        apiKey: '' // 不回显脱敏的 key，留空表示不修改
+        apiKey: editing.apiKey || '' // 反显脱敏 Key（如 sk-xxx****xxxx），未修改则沿用已存密钥
       });
     } else {
       setFormData({
@@ -86,16 +87,49 @@ export function AddModelDialog({
     }));
   };
 
-  // 测试连接（原型演示：模拟请求）
+  // 测试连接：经服务端真实请求 OpenAI 兼容 API（浏览器直连外部 API 会有 CORS 限制）
   const handleTestConnection = async () => {
-    if (!formData.baseUrl.trim() || !formData.apiKey.trim()) {
-      toast.warning('请先填写 Base URL 和 API Key');
+    const key = formData.apiKey.trim();
+    // 编辑模式下 Key 为空或仍是回显的脱敏值 → 由服务端取已存密钥测试
+    const useStoredKey = !!editing && (!key || key === (editing.apiKey || '').trim());
+    if (!formData.baseUrl.trim()) {
+      toast.warning('请先填写 Base URL');
+      return;
+    }
+    if (!key && !useStoredKey) {
+      toast.warning('请先填写 API Key');
       return;
     }
     setTesting(true);
-    await new Promise((resolve) => setTimeout(resolve, 900));
-    setTesting(false);
-    toast.success('连接成功（原型演示，未发起真实请求）');
+    try {
+      const res = await fetch(API_PATHS.customModelsTest, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          baseUrl: formData.baseUrl.trim(),
+          apiKey: useStoredKey ? '' : key,
+          // 填了模型 ID 时顺带验证模型可用性
+          modelId: formData.modelId.trim(),
+          // 编辑模式沿用已存密钥时由服务端按 ID 取值
+          existingId: editing?.id
+        })
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        toast.error(data.error || `测试连接失败 (${res.status})`);
+        return;
+      }
+      toast.success(
+        `${data.message || '连接成功'}（耗时 ${Math.round(
+          data.latencyMs || 0
+        )}ms）`
+      );
+    } catch (e: any) {
+      const reason = e?.message ? `（${e.message}）` : '';
+      toast.error(`测试连接失败：无法访问服务端${reason}`);
+    } finally {
+      setTesting(false);
+    }
   };
 
   const handleSave = async () => {
@@ -113,7 +147,14 @@ export function AddModelDialog({
     }
     setSaving(true);
     try {
-      await onSave(formData, editing?.id);
+      // 编辑模式下未修改的脱敏 Key 提交空值，服务端将沿用已存密钥
+      const key = formData.apiKey.trim();
+      const keyUnchanged =
+        !!editing && (!key || key === (editing.apiKey || '').trim());
+      await onSave(
+        keyUnchanged ? { ...formData, apiKey: '' } : formData,
+        editing?.id
+      );
       // 保存成功后由调用方关闭
     } finally {
       setSaving(false);
@@ -123,6 +164,7 @@ export function AddModelDialog({
   return (
     <Modal
       open={open}
+      dismissible={false}
       onOpenChange={(next) => {
         if (!next) onClose();
       }}
@@ -203,12 +245,13 @@ export function AddModelDialog({
           <div className="flex gap-2">
             <Input
               className="flex-1"
-              type={showKey ? 'text' : 'password'}
+              // 回显的脱敏 Key（含 ****）本身无敏感信息，明文展示；新输入的真实 Key 用掩码
+              type={showKey || formData.apiKey.includes('****') ? 'text' : 'password'}
               value={formData.apiKey}
               onValueChange={(v) =>
                 setFormData((prev) => ({ ...prev, apiKey: v }))
               }
-              placeholder={editing ? '留空则不修改' : '输入你的 API Key'}
+              placeholder={editing ? '已回显脱敏 Key，输入新值可替换' : '输入你的 API Key'}
               trailing={
                 <Button
                   variant="glass"

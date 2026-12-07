@@ -1,9 +1,9 @@
 import { useCallback, useEffect } from 'react';
 import { useSettings } from '../contexts/SettingsContext';
 
-/** 强调色预设（与「设置 - 个性化」面板共用） */
+/** 强调色预设（与「设置 - 个性化」面板共用；首项为 Glisse 默认蓝） */
 export const ACCENT_PRESETS = [
-  '#b45309',
+  '#0088ff',
   '#e8538a',
   '#0052d9',
   '#00a870',

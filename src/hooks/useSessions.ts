@@ -31,7 +31,9 @@ export function useSessions() {
           id: s.id,
           title: s.title,
           model: s.model,
+          agentId: s.agent_id || undefined,
           createdAt: new Date(s.created_at),
+          updatedAt: s.updated_at ? new Date(s.updated_at) : undefined,
           messages: []
         }));
         setSessions(loadedSessions);
@@ -97,6 +99,57 @@ export function useSessions() {
     }
   }, [sessions, currentSessionId]);
 
+  // 重命名会话（服务端 PATCH，本地同步标题与更新时间）
+  const renameSession = useCallback(async (sessionId: string, title: string) => {
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    try {
+      const res = await fetch(`${API_PATHS.sessions}/${sessionId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: trimmed })
+      });
+      if (!res.ok) throw new Error(`重命名失败 (${res.status})`);
+      setSessions(prev => prev.map(s =>
+        s.id === sessionId ? { ...s, title: trimmed, updatedAt: new Date() } : s
+      ));
+    } catch (error) {
+      console.error('Failed to rename session:', error);
+    }
+  }, []);
+
+  // 批量删除会话（逐个调用删除接口），返回删除当前会话后需要导航到的位置
+  const deleteSessions = useCallback(async (sessionIds: string[]): Promise<string | null> => {
+    if (sessionIds.length === 0) return null;
+    const idSet = new Set(sessionIds);
+    try {
+      await Promise.all(
+        sessionIds.map(id =>
+          fetch(`${API_PATHS.sessions}/${id}`, { method: 'DELETE' })
+        )
+      );
+    } catch (error) {
+      console.error('Failed to delete sessions:', error);
+    }
+
+    let navigateTo: string | null = null;
+    const remaining = sessions.filter(s => !idSet.has(s.id));
+
+    setSessions(prev => prev.filter(s => !idSet.has(s.id)));
+
+    if (currentSessionId && idSet.has(currentSessionId)) {
+      if (remaining.length > 0) {
+        navigateTo = `/chat/${remaining[0].id}`;
+        setCurrentSessionId(remaining[0].id);
+      } else {
+        navigateTo = '/';
+        setCurrentSessionId(null);
+      }
+    }
+
+    return navigateTo;
+  }, [sessions, currentSessionId]);
+
   // 保存每个会话的模型选择到 localStorage
   const updateSessionModel = useCallback((sessionId: string, modelId: string) => {
     setSessionModels(prev => {
@@ -149,6 +202,8 @@ export function useSessions() {
     fetchSessions,
     loadSessionMessages,
     deleteSession,
+    deleteSessions,
+    renameSession,
     updateSessionModel,
     addSession,
     updateSession,

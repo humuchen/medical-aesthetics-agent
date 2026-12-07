@@ -24,6 +24,13 @@ interface NewChatOptions {
   permissionMode: PermissionMode;
 }
 
+/** 发起对话请求所需的上下文 */
+interface ChatRequestContext {
+  agentId: string;
+  cwd?: string;
+  permissionMode: string;
+}
+
 export function useChat(options: UseChatOptions) {
   const {
     currentSession,
@@ -31,65 +38,49 @@ export function useChat(options: UseChatOptions) {
     selectedModel,
     getAgent,
     updateSessionModel,
+    updateSessionMessages,
     setCurrentSessionId,
     setSessions,
   } = options;
 
-  const [isLoading, setIsLoading] = useState(false);
+  // 正在流式输出的会话集合：按钮状态按会话维度判断，
+  // 避免会话 A 输出中切换到已完成的会话 B 时仍显示「停止」按钮
+  const [streamingSessionIds, setStreamingSessionIds] = useState<Set<string>>(() => new Set());
   const [inputValue, setInputValue] = useState(() => {
     return localStorage.getItem(STORAGE_KEYS.draftInput) || '';
   });
   const [permissionRequest, setPermissionRequest] = useState<PermissionRequest | null>(null);
+
+  const addStreamingSession = useCallback((id: string) => {
+    setStreamingSessionIds(prev => {
+      if (prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.add(id);
+      return next;
+    });
+  }, []);
+
+  const removeStreamingSession = useCallback((id: string) => {
+    setStreamingSessionIds(prev => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
 
   // 保存输入框内容到 localStorage（防抖）
   const saveInput = useCallback((value: string) => {
     setInputValue(value);
   }, []);
 
-  // 发送消息
-  const sendMessage = useCallback(async (
+  // 发起对话请求并处理流式响应（新发送与编辑重发共用）
+  const startChatStream = useCallback(async (
+    sessionId: string,
     messageContent: string,
-    newChatOptions?: NewChatOptions,
-    onNavigate?: (path: string) => void
+    context: ChatRequestContext,
+    options?: { renameTitle?: boolean }
   ) => {
-    if (!messageContent.trim() || isLoading) return;
-
-    let sessionId = currentSessionId;
-    let currentCwd = currentSession?.cwd;
-    let currentAgentId = currentSession?.agentId || 'default';
-    let currentPermissionMode = currentSession?.permissionMode || 'default';
-    
-    // 如果没有当前会话，使用新对话页面的选项创建新会话
-    if (!sessionId && newChatOptions) {
-      const selectedAgent = getAgent(newChatOptions.agentId);
-      const agentPermissionMode = selectedAgent?.permissionMode || 'default';
-      const finalPermissionMode = newChatOptions.permissionMode !== 'default' 
-        ? newChatOptions.permissionMode 
-        : agentPermissionMode;
-      
-      const newSession: Session = {
-        id: uuidv4(),
-        title: messageContent.slice(0, TITLE_MAX_LENGTH) + (messageContent.length > TITLE_MAX_LENGTH ? '...' : ''),
-        model: selectedModel,
-        agentId: newChatOptions.agentId,
-        cwd: newChatOptions.cwd || undefined,
-        permissionMode: finalPermissionMode,
-        createdAt: new Date(),
-        messages: []
-      };
-      
-      setSessions(prev => [newSession, ...prev]);
-      setCurrentSessionId(newSession.id);
-      sessionId = newSession.id;
-      currentCwd = newSession.cwd;
-      currentAgentId = newSession.agentId || 'default';
-      currentPermissionMode = newSession.permissionMode || 'default';
-      
-      updateSessionModel(newSession.id, selectedModel);
-      
-      onNavigate?.(`/chat/${newSession.id}`);
-    }
-
     const tempUserMessageId = uuidv4();
     const tempAssistantMessageId = uuidv4();
 
@@ -112,7 +103,7 @@ export function useChat(options: UseChatOptions) {
 
     setSessions(prev => prev.map(s => {
       if (s.id === sessionId) {
-        const newTitle = s.messages.length === 0 
+        const newTitle = options?.renameTitle !== false && s.messages.length === 0
           ? messageContent.slice(0, 30) + (messageContent.length > 30 ? '...' : '')
           : s.title;
         return {
@@ -124,11 +115,11 @@ export function useChat(options: UseChatOptions) {
       return s;
     }));
 
-    setInputValue('');
-    localStorage.removeItem(STORAGE_KEYS.draftInput);
-    setIsLoading(true);
+    if (sessionId) {
+      addStreamingSession(sessionId);
+    }
 
-    const agent = getAgent(currentAgentId);
+    const agent = getAgent(context.agentId);
     const systemPrompt = agent?.systemPrompt;
 
     try {
@@ -140,8 +131,9 @@ export function useChat(options: UseChatOptions) {
           message: messageContent,
           model: selectedModel,
           systemPrompt,
-          cwd: currentCwd,
-          permissionMode: currentPermissionMode,
+          agentId: context.agentId,
+          cwd: context.cwd,
+          permissionMode: context.permissionMode,
         })
       });
 
@@ -152,8 +144,9 @@ export function useChat(options: UseChatOptions) {
       let currentToolCalls: ToolCall[] = [];
       let contentBlocks: ContentBlock[] = [];
       let currentTextBlock: string = '';  // 当前正在积累的文本块
-      let realSessionId: string = sessionId!;
+      let realSessionId: string = sessionId;
       let realAssistantMessageId = tempAssistantMessageId;
+      let realUserMessageId = tempUserMessageId;
 
       if (reader) {
         while (true) {
@@ -171,6 +164,7 @@ export function useChat(options: UseChatOptions) {
                 if (data.type === 'init') {
                   realSessionId = data.sessionId;
                   realAssistantMessageId = data.assistantMessageId;
+                  realUserMessageId = data.userMessageId || tempUserMessageId;
                   usedModel = data.model;
                   
                   if (realSessionId !== sessionId) {
@@ -178,6 +172,9 @@ export function useChat(options: UseChatOptions) {
                       s.id === sessionId ? { ...s, id: realSessionId } : s
                     ));
                     setCurrentSessionId(realSessionId);
+                    // 流式状态同步迁移到真实会话 ID
+                    if (sessionId) removeStreamingSession(sessionId);
+                    addStreamingSession(realSessionId);
                     sessionId = realSessionId;
                   }
                   
@@ -188,7 +185,9 @@ export function useChat(options: UseChatOptions) {
                         messages: s.messages.map(m => 
                           m.id === tempAssistantMessageId 
                             ? { ...m, id: realAssistantMessageId }
-                            : m
+                            : m.id === tempUserMessageId
+                              ? { ...m, id: realUserMessageId }
+                              : m
                         )
                       };
                     }
@@ -330,15 +329,114 @@ export function useChat(options: UseChatOptions) {
         return s;
       }));
     } finally {
-      setIsLoading(false);
+      // 流式结束：移除当前会话的输出中状态
+      if (sessionId) removeStreamingSession(sessionId);
     }
-  }, [currentSession, currentSessionId, selectedModel, getAgent, updateSessionModel, setCurrentSessionId, setSessions, isLoading]);
+  }, [selectedModel, getAgent, setSessions, setCurrentSessionId, addStreamingSession, removeStreamingSession]);
+
+  // 发送消息
+  const sendMessage = useCallback(async (
+    messageContent: string,
+    newChatOptions?: NewChatOptions,
+    onNavigate?: (path: string) => void
+  ) => {
+    if (!messageContent.trim()) return;
+
+    let sessionId = currentSessionId;
+    // 同一会话正在输出时禁止重复发送；其他会话互不影响
+    if (sessionId && streamingSessionIds.has(sessionId)) return;
+
+    let context: ChatRequestContext = {
+      agentId: currentSession?.agentId || 'default',
+      cwd: currentSession?.cwd,
+      permissionMode: currentSession?.permissionMode || 'default'
+    };
+
+    // 如果没有当前会话，使用新对话页面的选项创建新会话
+    if (!sessionId && newChatOptions) {
+      const selectedAgent = getAgent(newChatOptions.agentId);
+      const agentPermissionMode = selectedAgent?.permissionMode || 'default';
+      const finalPermissionMode = newChatOptions.permissionMode !== 'default'
+        ? newChatOptions.permissionMode
+        : agentPermissionMode;
+
+      const newSession: Session = {
+        id: uuidv4(),
+        title: messageContent.slice(0, TITLE_MAX_LENGTH) + (messageContent.length > TITLE_MAX_LENGTH ? '...' : ''),
+        model: selectedModel,
+        agentId: newChatOptions.agentId,
+        cwd: newChatOptions.cwd || undefined,
+        permissionMode: finalPermissionMode,
+        createdAt: new Date(),
+        messages: []
+      };
+
+      setSessions(prev => [newSession, ...prev]);
+      setCurrentSessionId(newSession.id);
+      sessionId = newSession.id;
+      context = {
+        agentId: newSession.agentId || 'default',
+        cwd: newSession.cwd,
+        permissionMode: newSession.permissionMode || 'default'
+      };
+
+      updateSessionModel(newSession.id, selectedModel);
+
+      onNavigate?.(`/chat/${newSession.id}`);
+    }
+
+    if (!sessionId) return;
+
+    setInputValue('');
+    localStorage.removeItem(STORAGE_KEYS.draftInput);
+
+    await startChatStream(sessionId, messageContent, context);
+  }, [currentSession, currentSessionId, selectedModel, getAgent, updateSessionModel, setCurrentSessionId, setSessions, streamingSessionIds, startChatStream]);
+
+  // 编辑用户消息：截断该消息之后的对话，并以新内容从此处重新开始
+  const editMessage = useCallback(async (messageId: string, newContent: string) => {
+    const sessionId = currentSessionId;
+    if (!sessionId || streamingSessionIds.has(sessionId)) return;
+    if (!currentSession) return;
+
+    const trimmed = newContent.trim();
+    if (!trimmed) return;
+
+    const index = currentSession.messages.findIndex(m => m.id === messageId);
+    if (index < 0) return;
+    const target = currentSession.messages[index];
+    if (target.role !== 'user') return;
+
+    // 服务端：更新内容、删除其后所有消息并重置 SDK 会话
+    try {
+      const res = await fetch(`${API_PATHS.messages}/${messageId}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: trimmed, truncateAfter: true })
+      });
+      if (!res.ok) {
+        console.error('[EditMessage] 服务端编辑失败:', res.status);
+      }
+    } catch (error) {
+      console.error('[EditMessage] 同步编辑失败:', error);
+    }
+
+    // 本地：移除该消息及其后的所有消息，然后以新内容重新发送
+    updateSessionMessages(sessionId, msgs => msgs.slice(0, index));
+    await startChatStream(sessionId, trimmed, {
+      agentId: currentSession.agentId || 'default',
+      cwd: currentSession.cwd,
+      permissionMode: currentSession.permissionMode || 'default'
+    }, { renameTitle: false });
+  }, [currentSession, currentSessionId, streamingSessionIds, updateSessionMessages, startChatStream]);
 
   // 处理停止事件
   const handleStop = useCallback(() => {
     console.log('ChatSender stop event');
-    setIsLoading(false);
-  }, []);
+    if (currentSessionId) {
+      removeStreamingSession(currentSessionId);
+    }
+  }, [currentSessionId, removeStreamingSession]);
 
   // 处理权限允许
   const handlePermissionAllow = useCallback(async () => {
@@ -378,11 +476,12 @@ export function useChat(options: UseChatOptions) {
   }, [permissionRequest]);
 
   return {
-    isLoading,
+    streamingSessionIds,
     inputValue,
     setInputValue: saveInput,
     permissionRequest,
     sendMessage,
+    editMessage,
     handleStop,
     handlePermissionAllow,
     handlePermissionDeny,

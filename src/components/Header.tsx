@@ -1,12 +1,7 @@
 import type { MouseEvent } from 'react';
 import { Button, Glass } from 'glisse';
 import { Bot } from 'lucide-react';
-import {
-  MenuFoldIcon,
-  MenuUnfoldIcon,
-  MoonIcon,
-  SunnyIcon
-} from '../utils/icons';
+import { MoonIcon, SunnyIcon } from '../utils/icons';
 import { Tooltip } from './ui/Tooltip';
 import { Tag } from './ui/Tag';
 import { APP_CONFIG } from '../config';
@@ -14,27 +9,25 @@ import { Model, Session, Agent, Theme } from '../types';
 import { ICON_MAP } from '../utils/iconMap';
 
 interface HeaderProps {
-  sidebarOpen: boolean;
   theme: Theme;
   currentSession: Session | undefined;
   currentAgent: Agent | undefined;
   models: Model[];
-  onToggleSidebar: () => void;
   onToggleTheme: (event?: MouseEvent<HTMLElement>) => void;
 }
 
 /**
- * 顶部栏（原型精简版）
- * 侧边栏开关 + 会话标题 / 模型标签 + 主题切换
+ * 顶部栏
+ * 会话标题 / 模型标签 + 主题切换
+ * （侧边栏开关移至侧边栏头部的 SidebarTrigger；收缩后触发按钮
+ *   停靠在本栏左上角，左侧内边距随 --lg-sidebar-trigger-room 让位）
  * （模型刷新入口移至「设置 → 模型」）
  */
 export function Header({
-  sidebarOpen,
   theme,
   currentSession,
   currentAgent,
   models,
-  onToggleSidebar,
   onToggleTheme
 }: HeaderProps) {
   const formatModelName = (modelId: string) => {
@@ -51,23 +44,13 @@ export function Header({
 
   return (
     <Glass
-      className="h-14 flex justify-between items-center px-4 flex-shrink-0"
-      style={{ borderRadius: 0 }}
+      className="h-14 flex justify-between items-center pr-4 flex-shrink-0"
+      style={{
+        borderRadius: 0,
+        paddingLeft: 'calc(1rem + var(--lg-sidebar-trigger-room, 0px))'
+      }}
     >
       <div className="flex items-center gap-3">
-        <Button
-          variant="glass"
-          className="glisse-text-button"
-          icon={
-            sidebarOpen ? (
-              <MenuFoldIcon size={16} />
-            ) : (
-              <MenuUnfoldIcon size={16} />
-            )
-          }
-          aria-label={sidebarOpen ? '收起侧边栏' : '展开侧边栏'}
-          onClick={onToggleSidebar}
-        />
         {!currentSession && currentAgent && (
           <div
             className="w-7 h-7 rounded-lg flex items-center justify-center"
@@ -82,7 +65,7 @@ export function Header({
           </div>
         )}
         <h1
-          className="text-base font-semibold"
+          className="text-base font-semibold truncate min-w-0"
           style={{ color: 'var(--app-text)' }}
         >
           {currentSession?.title || APP_CONFIG.name}

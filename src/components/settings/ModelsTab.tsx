@@ -21,7 +21,7 @@ interface ModelsTabProps {
   onRefreshModels: () => void;
 }
 
-/** 模型设置（迁移自原「设置页 → 自定义模型」，添加模型改为弹框 · 图7） */
+/** 模型设置（迁移自原「设置页 → 自定义模型」，添加模型改为弹框） */
 export function ModelsTab({
   customModels,
   onSaveCustomModel,

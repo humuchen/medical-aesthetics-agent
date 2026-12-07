@@ -40,7 +40,7 @@ export function AssistantTab({ agents }: AssistantTabProps) {
   };
 
   // ===== 默认对话配置（以登录账户入库配置为准） =====
-  const { settings, updateSetting } = useSettings();
+  const { settings, updateSetting, refreshIdentity } = useSettings();
   const [defaultAgentId, setDefaultAgentId] = useState('default');
   const [defaultCwd, setDefaultCwd] = useState('');
 
@@ -92,6 +92,10 @@ export function AssistantTab({ agents }: AssistantTabProps) {
         error: data.error,
         apiKey: data.apiKey
       });
+      // 登录态确认后重新拉取身份，个人主页/侧边栏立即展示 CLI 账户信息
+      if (data.isLoggedIn) {
+        await refreshIdentity();
+      }
     } catch (error: any) {
       setLoginStatus({
         isLoggedIn: false,
@@ -99,7 +103,7 @@ export function AssistantTab({ agents }: AssistantTabProps) {
         error: error?.message || '检查登录状态失败'
       });
     }
-  }, []);
+  }, [refreshIdentity]);
 
   useEffect(() => {
     checkLoginStatus();
@@ -173,7 +177,11 @@ export function AssistantTab({ agents }: AssistantTabProps) {
                       ? 'var(--app-accent-soft)'
                       : 'var(--app-component)'
                   }}
-                  onClick={() => setDefaultAgentId(agent.id)}
+                  onClick={() => {
+                    setDefaultAgentId(agent.id);
+                    // 点击即入库，避免只点卡片未点「保存配置」导致选择不生效
+                    updateSetting('defaultAgentId', agent.id);
+                  }}
                 >
                   <div className="flex items-center gap-2">
                     <div

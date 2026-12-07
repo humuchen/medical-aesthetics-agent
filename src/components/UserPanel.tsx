@@ -2,17 +2,21 @@ import { Settings, Info, MessageSquareText, LogOut } from 'lucide-react';
 import { Glass } from 'glisse';
 import { toast } from './ui/Toast';
 import { APP_CONFIG } from '../config';
-import { useSettings, IDENTITY_SOURCE_LABELS } from '../contexts/SettingsContext';
+import {
+  useSettings,
+  IDENTITY_SOURCE_LABELS
+} from '../contexts/SettingsContext';
 
 interface UserPanelProps {
   /** 打开设置弹框 */
   onOpenSettings: () => void;
+
   /** 关闭面板（点击菜单项后调用） */
   onAction: () => void;
 }
 
 /**
- * 头像弹出面板（图1 glisse Combobox 同款弹层）
+ * 头像弹出面板（glisse Combobox 同款弹层）
  * 毛玻璃卡片 + 圆角胶囊高亮行：
  * 头部：头像 + 用户名；中间：设置 / 版本 / 意见反馈；底部：退出登录
  */

@@ -127,7 +127,8 @@ const models = await session.getAvailableModels();
 import { unstable_v2_authenticate } from '@tencent-ai/agent-sdk';
 
 const result = await unstable_v2_authenticate({
-  environment: 'external',
+  environment: 'internal', // 中国站；'external' 为国际站
+  methodId: 'internal', // 必须与 environment 一致，否则登录页会跳国际站
   onAuthUrl: async (authState) => {
     console.log('需要登录:', authState.authUrl);
   }
@@ -931,7 +932,7 @@ PORT=3000
 CODEBUDDY_API_KEY=your_api_key
 CODEBUDDY_AUTH_TOKEN=your_auth_token
 CODEBUDDY_BASE_URL=https://api.example.com
-CODEBUDDY_INTERNET_ENVIRONMENT=external
+CODEBUDDY_INTERNET_ENVIRONMENT=internal
 ```
 
 在 `server/main.ts` 中使用:

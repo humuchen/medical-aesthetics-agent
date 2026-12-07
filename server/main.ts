@@ -47,9 +47,19 @@ async function initDatabase() {
       title TEXT NOT NULL,
       model TEXT NOT NULL,
       sdk_session_id TEXT,
+      agent_id TEXT,
       created_at TEXT NOT NULL,
       updated_at TEXT NOT NULL
     )`);
+
+    // 旧库兼容：sessions 表补齐 agent_id 列（会话归属的智能体，用于消息持久化）
+    try {
+      await db.execute(
+        `ALTER TABLE sessions ADD COLUMN agent_id TEXT`
+      );
+    } catch {
+      // 列已存在时忽略
+    }
 
     await db.execute(`CREATE TABLE IF NOT EXISTS messages (
       id TEXT PRIMARY KEY,
@@ -197,6 +207,31 @@ async function initDatabase() {
       console.error('[DB] Create custom_models user index failed:', e);
     }
 
+    // 迁移：sessions / messages 增加 user_id 维度（会话与消息历史按登录账户隔离）
+    for (const table of ['sessions', 'messages']) {
+      try {
+        const info = await db.execute(`PRAGMA table_info(${table})`);
+        const hasUserIdColumn = info.rows.some(
+          (col) => col.name === 'user_id'
+        );
+        if (!hasUserIdColumn) {
+          console.log(`[DB] Adding user_id column to ${table}...`);
+          await db.execute(
+            `ALTER TABLE ${table} ADD COLUMN user_id TEXT`
+          );
+        }
+        // 存量数据归入降级账户（该账户为迁移前的统一归属）
+        await db.execute(
+          `UPDATE ${table} SET user_id = '${FALLBACK_USER_ID}' WHERE user_id IS NULL`
+        );
+        await db.execute(
+          `CREATE INDEX IF NOT EXISTS idx_${table}_user_id ON ${table}(user_id)`
+        );
+      } catch (e) {
+        console.error(`[DB] ${table} user_id migration failed:`, e);
+      }
+    }
+
     console.log('[DB] Database initialized successfully');
   } catch (error) {
     console.error('[DB] Initialization error:', error);
@@ -239,9 +274,12 @@ resolveCliIdentity().catch(() => undefined);
 // 类型定义
 export interface DbSession {
   id: string;
+  user_id: string;
   title: string;
   model: string;
   sdk_session_id: string | null;
+  /** 会话归属的智能体 ID（'default' 为内置医美智能体） */
+  agent_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -249,6 +287,7 @@ export interface DbSession {
 export interface DbMessage {
   id: string;
   session_id: string;
+  user_id: string;
   role: 'user' | 'assistant';
   content: string;
   model: string | null;
@@ -298,21 +337,25 @@ export interface DbCustomAgent {
   updated_at: string;
 }
 
-// ============= 会话操作 =============
+// ============= 会话操作（按登录账户隔离） =============
 
-// 获取所有会话
-export async function getAllSessions(): Promise<DbSession[]> {
-  const result = await db.execute(
-    'SELECT * FROM sessions ORDER BY updated_at DESC'
-  );
+// 获取指定用户的所有会话
+export async function getAllSessions(userId: string): Promise<DbSession[]> {
+  const result = await db.execute({
+    sql: 'SELECT * FROM sessions WHERE user_id = ? ORDER BY updated_at DESC',
+    args: [userId]
+  });
   return result.rows as unknown as DbSession[];
 }
 
-// 获取单个会话
-export async function getSession(id: string): Promise<DbSession | undefined> {
+// 获取单个会话（校验归属）
+export async function getSession(
+  id: string,
+  userId: string
+): Promise<DbSession | undefined> {
   const result = await db.execute({
-    sql: 'SELECT * FROM sessions WHERE id = ?',
-    args: [id]
+    sql: 'SELECT * FROM sessions WHERE id = ? AND user_id = ?',
+    args: [id, userId]
   });
   return result.rows[0] as unknown as DbSession | undefined;
 }
@@ -320,13 +363,15 @@ export async function getSession(id: string): Promise<DbSession | undefined> {
 // 创建会话
 export async function createSession(session: DbSession): Promise<DbSession> {
   await db.execute({
-    sql: `INSERT INTO sessions (id, title, model, sdk_session_id, created_at, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO sessions (id, user_id, title, model, sdk_session_id, agent_id, created_at, updated_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       session.id,
+      session.user_id,
       session.title,
       session.model,
       session.sdk_session_id,
+      session.agent_id ?? null,
       session.created_at,
       session.updated_at
     ]
@@ -334,9 +379,10 @@ export async function createSession(session: DbSession): Promise<DbSession> {
   return session;
 }
 
-// 更新会话
+// 更新会话（校验归属）
 export async function updateSession(
   id: string,
+  userId: string,
   updates: Partial<Pick<DbSession, 'title' | 'model' | 'sdk_session_id'>>
 ): Promise<boolean> {
   const fields: string[] = [];
@@ -360,32 +406,40 @@ export async function updateSession(
   fields.push('updated_at = ?');
   values.push(new Date().toISOString());
   values.push(id);
+  values.push(userId);
 
   const result = await db.execute({
-    sql: `UPDATE sessions SET ${fields.join(', ')} WHERE id = ?`,
+    sql: `UPDATE sessions SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
     args: values
   });
   return result.rowsAffected > 0;
 }
 
-// 删除会话
-export async function deleteSession(id: string): Promise<boolean> {
+// 删除会话（校验归属，级联删除其消息）
+export async function deleteSession(id: string, userId: string): Promise<boolean> {
   const result = await db.execute({
-    sql: 'DELETE FROM sessions WHERE id = ?',
-    args: [id]
+    sql: 'DELETE FROM sessions WHERE id = ? AND user_id = ?',
+    args: [id, userId]
   });
-  return result.rowsAffected > 0;
+  if (result.rowsAffected === 0) return false;
+
+  await db.execute({
+    sql: 'DELETE FROM messages WHERE session_id = ? AND user_id = ?',
+    args: [id, userId]
+  });
+  return true;
 }
 
-// ============= 消息操作 =============
+// ============= 消息操作（按登录账户隔离） =============
 
-// 获取会话的所有消息
+// 获取会话的所有消息（校验归属）
 export async function getMessagesBySession(
-  sessionId: string
+  sessionId: string,
+  userId: string
 ): Promise<DbMessage[]> {
   const result = await db.execute({
-    sql: 'SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC',
-    args: [sessionId]
+    sql: 'SELECT * FROM messages WHERE session_id = ? AND user_id = ? ORDER BY created_at ASC',
+    args: [sessionId, userId]
   });
   return result.rows as unknown as DbMessage[];
 }
@@ -393,11 +447,12 @@ export async function getMessagesBySession(
 // 创建消息
 export async function createMessage(message: DbMessage): Promise<DbMessage> {
   await db.execute({
-    sql: `INSERT INTO messages (id, session_id, role, content, model, created_at, tool_calls)
-          VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    sql: `INSERT INTO messages (id, session_id, user_id, role, content, model, created_at, tool_calls)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     args: [
       message.id,
       message.session_id,
+      message.user_id,
       message.role,
       message.content,
       message.model,
@@ -406,18 +461,19 @@ export async function createMessage(message: DbMessage): Promise<DbMessage> {
     ]
   });
 
-  // 更新会话的 updated_at
+  // 更新会话的 updated_at（校验归属）
   await db.execute({
-    sql: 'UPDATE sessions SET updated_at = ? WHERE id = ?',
-    args: [new Date().toISOString(), message.session_id]
+    sql: 'UPDATE sessions SET updated_at = ? WHERE id = ? AND user_id = ?',
+    args: [new Date().toISOString(), message.session_id, message.user_id]
   });
 
   return message;
 }
 
-// 更新消息内容
+// 更新消息内容（校验归属）
 export async function updateMessage(
   id: string,
+  userId: string,
   updates: Partial<Pick<DbMessage, 'content' | 'tool_calls'>>
 ): Promise<boolean> {
   const fields: string[] = [];
@@ -435,21 +491,51 @@ export async function updateMessage(
   if (fields.length === 0) return false;
 
   values.push(id);
+  values.push(userId);
 
   const result = await db.execute({
-    sql: `UPDATE messages SET ${fields.join(', ')} WHERE id = ?`,
+    sql: `UPDATE messages SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
     args: values
   });
   return result.rowsAffected > 0;
 }
 
-// 删除消息
-export async function deleteMessage(id: string): Promise<boolean> {
+// 获取单条消息（校验归属）
+export async function getMessage(
+  id: string,
+  userId: string
+): Promise<DbMessage | null> {
   const result = await db.execute({
-    sql: 'DELETE FROM messages WHERE id = ?',
-    args: [id]
+    sql: 'SELECT * FROM messages WHERE id = ? AND user_id = ?',
+    args: [id, userId]
+  });
+  const rows = result.rows as unknown as DbMessage[];
+  return rows.length > 0 ? rows[0] : null;
+}
+
+// 删除消息（校验归属）
+export async function deleteMessage(id: string, userId: string): Promise<boolean> {
+  const result = await db.execute({
+    sql: 'DELETE FROM messages WHERE id = ? AND user_id = ?',
+    args: [id, userId]
   });
   return result.rowsAffected > 0;
+}
+
+// 删除某消息之后的所有消息（编辑用户消息回退对话时使用）
+// 时间相同（同毫秒批量写入）时按 id 排除消息本身
+export async function deleteMessagesAfter(
+  sessionId: string,
+  userId: string,
+  createdAt: string,
+  messageId: string
+): Promise<void> {
+  await db.execute({
+    sql: `DELETE FROM messages
+          WHERE session_id = ? AND user_id = ?
+            AND (created_at > ? OR (created_at = ? AND id <> ?))`,
+    args: [sessionId, userId, createdAt, createdAt, messageId]
+  });
 }
 
 // 批量创建消息（用于保存对话）
@@ -457,11 +543,12 @@ export async function createMessages(messages: DbMessage[]): Promise<void> {
   // libsql 不支持事务批量执行，逐条插入
   for (const msg of messages) {
     await db.execute({
-      sql: `INSERT INTO messages (id, session_id, role, content, model, created_at, tool_calls)
-            VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      sql: `INSERT INTO messages (id, session_id, user_id, role, content, model, created_at, tool_calls)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
       args: [
         msg.id,
         msg.session_id,
+        msg.user_id,
         msg.role,
         msg.content,
         msg.model,
@@ -922,6 +1009,41 @@ const LOCAL_IDENTITY: ResolvedIdentity = {
   source: 'local'
 };
 
+/** SDK userinfo → 统一身份结构（无法提取账户 ID 时返回 null） */
+function identityFromUserInfo(info: any): ResolvedIdentity | null {
+  const userId = String(
+    info?.userId || info?.userID || info?.userName || ''
+  ).trim();
+  if (!userId) return null;
+  return {
+    userId,
+    name: String(info.userName || userId),
+    source: 'codebuddy'
+  };
+}
+
+/**
+ * CodeBuddy 认证环境：internal=中国站（默认，copilot.tencent.com 微信登录），
+ * external=国际站（codebuddy.ai），ioa=腾讯内部。
+ * 可通过环境变量 CODEBUDDY_INTERNET_ENVIRONMENT 覆盖。
+ */
+type CodeBuddyAuthEnv = 'internal' | 'external' | 'ioa';
+
+function resolveAuthEnv(): CodeBuddyAuthEnv {
+  const raw = (process.env.CODEBUDDY_INTERNET_ENVIRONMENT || '')
+    .trim()
+    .toLowerCase();
+  if (raw === 'external' || raw === 'ioa') {
+    return raw;
+  }
+  return 'internal';
+}
+
+/** CLI 端 authenticate 的 methodId 区分大小写（iOA） */
+function resolveAuthMethodId(env: CodeBuddyAuthEnv): string {
+  return env === 'ioa' ? 'iOA' : env;
+}
+
 async function resolveCliIdentity(): Promise<ResolvedIdentity | null> {
   if (
     cliIdentityCache &&
@@ -935,32 +1057,31 @@ async function resolveCliIdentity(): Promise<ResolvedIdentity | null> {
   cliIdentityInflight = (async () => {
     try {
       let needsLogin = false;
+      const authEnv = resolveAuthEnv();
       const result: any = await unstable_v2_authenticate({
-        environment: 'external',
+        environment: authEnv,
+        methodId: resolveAuthMethodId(authEnv),
         onAuthUrl: async () => {
           needsLogin = true;
         }
       });
 
       if (needsLogin || !result?.userinfo) {
-        cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+        // 已有有效身份时不覆盖（如登录检查刚确认过登录态）
+        if (!cliIdentityCache?.identity) {
+          cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+        }
         return null;
       }
 
-      const info = result.userinfo;
-      const userId = String(
-        info.userId || info.userID || info.userName || ''
-      ).trim();
-      if (!userId) {
-        cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+      const identity = identityFromUserInfo(result.userinfo);
+      if (!identity) {
+        if (!cliIdentityCache?.identity) {
+          cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+        }
         return null;
       }
 
-      const identity: ResolvedIdentity = {
-        userId,
-        name: String(info.userName || userId),
-        source: 'codebuddy'
-      };
       cliIdentityCache = { identity, resolvedAt: Date.now() };
       console.log(
         `[Identity] CodeBuddy CLI 登录用户: ${identity.name} (${identity.userId})`
@@ -968,7 +1089,9 @@ async function resolveCliIdentity(): Promise<ResolvedIdentity | null> {
       return identity;
     } catch (error) {
       console.warn('[Identity] CLI 身份解析失败，将降级本地账户');
-      cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+      if (!cliIdentityCache?.identity) {
+        cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+      }
       return null;
     } finally {
       cliIdentityInflight = null;
@@ -1216,20 +1339,32 @@ app.get('/api/check-login', async (req, res) => {
   // 2. 使用 unstable_v2_authenticate 检查登录状态（更可靠）
   try {
     let needsLogin = false;
+    const authEnv = resolveAuthEnv();
 
     const result = await unstable_v2_authenticate({
-      environment: 'external',
+      environment: authEnv,
+      methodId: resolveAuthMethodId(authEnv),
       onAuthUrl: async (authState) => {
         // 如果执行到这个回调，说明未登录
         needsLogin = true;
         console.log('[Check Login] 需要登录，认证 URL:', authState.authUrl);
         // 将认证 URL 返回给前端（如果需要）
         response.error = '未登录，请先登录 CodeBuddy CLI';
+        // 登录流程进行中：刷新负缓存，避免后台身份解析同时拉起第二个登录流程
+        if (!cliIdentityCache?.identity) {
+          cliIdentityCache = { identity: null, resolvedAt: Date.now() };
+        }
       }
     });
 
     // 如果没有触发 onAuthUrl 回调，说明已登录
     if (!needsLogin && result?.userinfo) {
+      // 登录确认：立即同步身份缓存与用户主档，无需等待负缓存过期
+      const identity = identityFromUserInfo(result.userinfo);
+      if (identity) {
+        cliIdentityCache = { identity, resolvedAt: Date.now() };
+        await ensureUser(identity.userId, identity.name).catch(() => undefined);
+      }
       response.isLoggedIn = true;
       response.cliConfigured = true;
 
@@ -1308,7 +1443,8 @@ app.get('/api/models', async (req, res) => {
       console.log('[Models] Creating session to fetch available models...');
 
       const session = await unstable_v2_createSession({
-        cwd: process.cwd()
+        cwd: process.cwd(),
+        environment: resolveAuthEnv()
       });
 
       console.log('[Models] Session created, calling getAvailableModels()...');
@@ -1439,6 +1575,113 @@ app.delete('/api/custom-models/:id', async (req, res) => {
   }
 });
 
+// 测试自定义模型连接（真实请求 OpenAI 兼容 API）
+app.post('/api/custom-models/test', async (req, res) => {
+  try {
+    const { identity } = await resolveAndEnsureUser(req);
+    const { baseUrl, apiKey, modelId, existingId } = req.body as {
+      baseUrl?: string;
+      apiKey?: string;
+      modelId?: string;
+      existingId?: string;
+    };
+
+    if (!baseUrl || !baseUrl.trim()) {
+      return res.status(400).json({ error: '缺少 Base URL' });
+    }
+
+    // 编辑模式下 key 留空或为回显的脱敏值（含 ****）时，沿用已保存的密钥
+    let effectiveKey = (apiKey || '').trim();
+    if (effectiveKey.includes('****')) {
+      effectiveKey = '';
+    }
+    if (!effectiveKey && existingId) {
+      const existing = await getCustomModel(existingId, identity.userId);
+      if (!existing) {
+        return res.status(404).json({ error: '原模型不存在或无权访问' });
+      }
+      effectiveKey = existing.api_key;
+    }
+    if (!effectiveKey) {
+      return res.status(400).json({ error: '缺少 API Key' });
+    }
+
+    const trimmedUrl = baseUrl.trim().replace(/\/+$/, '');
+    const trimmedModelId = (modelId || '').trim();
+    const startedAt = Date.now();
+
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${effectiveKey}`
+    };
+
+    // 有模型 ID 时发送最小补全请求（同时验证鉴权与模型可用性）；否则拉取模型列表
+    const apiUrl = `${trimmedModelId ? `${trimmedUrl}/chat/completions` : `${trimmedUrl}/models`}`;
+    const body = trimmedModelId
+      ? JSON.stringify({
+          model: trimmedModelId,
+          messages: [{ role: 'user', content: 'ping' }],
+          max_tokens: 1,
+          stream: false
+        })
+      : undefined;
+
+    let upstream: Response;
+    try {
+      upstream = await fetch(apiUrl, {
+        method: trimmedModelId ? 'POST' : 'GET',
+        headers,
+        body,
+        signal: AbortSignal.timeout(15000)
+      });
+    } catch (err: any) {
+      if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
+        return res.status(504).json({ error: '连接超时（15 秒无响应），请检查 Base URL 是否可达' });
+      }
+      return res.status(502).json({
+        error: `无法连接到 ${apiUrl}：${err?.message || String(err)}`
+      });
+    }
+
+    const latencyMs = Date.now() - startedAt;
+
+    if (!upstream.ok) {
+      const errorText = (await upstream.text().catch(() => '')).slice(0, 300);
+      const hints: Record<number, string> = {
+        401: 'API Key 无效或已过期',
+        403: '无权访问该资源，请检查 API Key 权限',
+        404: '接口路径或模型不存在，请检查 Base URL / 模型 ID'
+      };
+      return res.status(502).json({
+        error: `上游返回 ${upstream.status}${hints[upstream.status] ? `：${hints[upstream.status]}` : ''}${
+          errorText ? ` - ${errorText}` : ''
+        }`
+      });
+    }
+
+    // 有模型 ID 时校验返回内容确为补全结果
+    if (trimmedModelId) {
+      const data = await upstream.json().catch(() => null);
+      if (!data?.choices?.length) {
+        return res.status(502).json({
+          error: '上游响应格式异常（缺少 choices），请确认服务兼容 OpenAI 协议'
+        });
+      }
+    }
+
+    res.json({
+      success: true,
+      message: trimmedModelId
+        ? `模型 ${trimmedModelId} 连接成功`
+        : '连接成功（API Key 有效）',
+      latencyMs
+    });
+  } catch (error: any) {
+    console.error('[Custom Models] Test Error:', error);
+    res.status(500).json({ error: error?.message || '测试连接失败' });
+  }
+});
+
 // ============= 自定义智能体 API（按登录账户隔离） =============
 
 function mapAgentToClient(agent: DbCustomAgent) {
@@ -1546,15 +1789,19 @@ app.delete('/api/custom-agents/:id', async (req, res) => {
   }
 });
 
-// ============= 会话 API =============
+// ============= 会话 API（按登录账户隔离） =============
 
-// 获取所有会话（包含消息数量）
+// 获取当前用户的会话列表（包含消息数量）
 app.get('/api/sessions', async (req, res) => {
   try {
-    const sessions = await getAllSessions();
+    const { identity } = await resolveAndEnsureUser(req);
+    const sessions = await getAllSessions(identity.userId);
     const sessionsWithMessages = await Promise.all(
       sessions.map(async (session) => {
-        const messages = await getMessagesBySession(session.id);
+        const messages = await getMessagesBySession(
+          session.id,
+          identity.userId
+        );
         return {
           ...session,
           messageCount: messages.length
@@ -1568,17 +1815,18 @@ app.get('/api/sessions', async (req, res) => {
   }
 });
 
-// 获取单个会话及其消息
+// 获取单个会话及其消息（校验归属）
 app.get('/api/sessions/:sessionId', async (req, res) => {
   try {
+    const { identity } = await resolveAndEnsureUser(req);
     const { sessionId } = req.params;
-    const session = await getSession(sessionId);
+    const session = await getSession(sessionId, identity.userId);
 
     if (!session) {
       return res.status(404).json({ error: '会话不存在' });
     }
 
-    const messages = await getMessagesBySession(sessionId);
+    const messages = await getMessagesBySession(sessionId, identity.userId);
 
     // 解析 tool_calls JSON
     const parsedMessages = messages.map((msg) => ({
@@ -1593,17 +1841,20 @@ app.get('/api/sessions/:sessionId', async (req, res) => {
   }
 });
 
-// 创建新会话
+// 创建新会话（归属当前登录账户）
 app.post('/api/sessions', async (req, res) => {
   try {
+    const { identity } = await resolveAndEnsureUser(req);
     const { model = '', title = '新对话' } = req.body;
     const now = new Date().toISOString();
 
     const session = await createSession({
       id: uuidv4(),
+      user_id: identity.userId,
       title,
       model,
       sdk_session_id: null,
+      agent_id: 'default',
       created_at: now,
       updated_at: now
     });
@@ -1615,13 +1866,17 @@ app.post('/api/sessions', async (req, res) => {
   }
 });
 
-// 更新会话
+// 更新会话（校验归属）
 app.patch('/api/sessions/:sessionId', async (req, res) => {
   try {
+    const { identity } = await resolveAndEnsureUser(req);
     const { sessionId } = req.params;
     const { title, model } = req.body;
 
-    const success = await updateSession(sessionId, { title, model });
+    const success = await updateSession(sessionId, identity.userId, {
+      title,
+      model
+    });
 
     if (!success) {
       return res.status(404).json({ error: '会话不存在' });
@@ -1634,11 +1889,12 @@ app.patch('/api/sessions/:sessionId', async (req, res) => {
   }
 });
 
-// 删除会话
+// 删除会话（校验归属，级联删除消息）
 app.delete('/api/sessions/:sessionId', async (req, res) => {
   try {
+    const { identity } = await resolveAndEnsureUser(req);
     const { sessionId } = req.params;
-    const success = await deleteSession(sessionId);
+    const success = await deleteSession(sessionId, identity.userId);
 
     if (!success) {
       return res.status(404).json({ error: '会话不存在' });
@@ -1652,6 +1908,48 @@ app.delete('/api/sessions/:sessionId', async (req, res) => {
 });
 
 // ============= 聊天 API =============
+
+// 编辑用户消息（更新内容并截断其后的消息，对话从此处重新开始）
+app.patch('/api/messages/:messageId', async (req, res) => {
+  try {
+    const { identity } = await resolveAndEnsureUser(req);
+    const { messageId } = req.params;
+    const { content, truncateAfter } = req.body || {};
+
+    if (typeof content !== 'string' || !content.trim()) {
+      return res.status(400).json({ error: '消息内容不能为空' });
+    }
+
+    const message = await getMessage(messageId, identity.userId);
+    if (!message) {
+      return res.status(404).json({ error: '消息不存在' });
+    }
+    if (message.role !== 'user') {
+      return res.status(400).json({ error: '只能编辑用户消息' });
+    }
+
+    await updateMessage(messageId, identity.userId, { content: content.trim() });
+
+    if (truncateAfter) {
+      // 删除该消息之后的所有消息，并重置 SDK 会话使对话从此处重新开始
+      await deleteMessagesAfter(
+        message.session_id,
+        identity.userId,
+        message.created_at,
+        messageId
+      );
+      await db.execute({
+        sql: 'UPDATE sessions SET sdk_session_id = NULL WHERE id = ? AND user_id = ?',
+        args: [message.session_id, identity.userId]
+      });
+    }
+
+    res.json({ success: true });
+  } catch (error: any) {
+    console.error('[Edit Message] Error:', error);
+    res.status(500).json({ error: error?.message || '编辑消息失败' });
+  }
+});
 
 // 权限响应 API
 app.post('/api/permission-response', (req, res) => {
@@ -1687,13 +1985,15 @@ app.post('/api/permission-response', (req, res) => {
 
 // 发送消息并获取流式响应
 app.post('/api/chat', async (req, res) => {
-  const { sessionId, message, model, systemPrompt, cwd, permissionMode } =
+  const { message, model, systemPrompt, cwd, permissionMode, agentId } =
     req.body;
+  let sessionId: string | undefined = req.body?.sessionId;
 
   // 请求日志
   console.log(`\n[Chat] ========== 新请求 ==========`);
   console.log(`[Chat] SessionId: ${sessionId}`);
   console.log(`[Chat] Model: ${model}`);
+  console.log(`[Chat] AgentId: ${agentId || 'default'}`);
   console.log(
     `[Chat] Message: ${message?.slice(0, 100)}${
       message?.length > 100 ? '...' : ''
@@ -1706,21 +2006,45 @@ app.post('/api/chat', async (req, res) => {
     return res.status(400).json({ error: '消息不能为空' });
   }
 
-  // 获取或创建会话
-  let session = sessionId ? await getSession(sessionId) : null;
+  // 解析登录身份（会话与消息均按此维度隔离）
+  const { identity: chatIdentity } = await resolveAndEnsureUser(req);
+  const chatUserId = chatIdentity.userId;
+
+  // 获取或创建会话（按登录账户隔离）
+  let session = sessionId ? await getSession(sessionId, chatUserId) : null;
+  if (!session && sessionId) {
+    // 传入的会话不存在或不属于当前账户时，若 id 已被占用则另起新会话
+    const exists = await db.execute({
+      sql: 'SELECT id FROM sessions WHERE id = ?',
+      args: [sessionId]
+    });
+    if (exists.rows.length > 0) {
+      console.log('[Chat] 会话属于其他账户，另起新会话');
+      sessionId = undefined;
+    }
+  }
   const now = new Date().toISOString();
 
   if (!session) {
-    // 创建新会话
+    // 创建新会话（记录会话归属的智能体，保证后续消息与刷新后仍使用同一智能体）
     console.log(`[Chat] 创建新会话`);
     session = await createSession({
       id: sessionId || uuidv4(),
+      user_id: chatUserId,
       title: message.slice(0, 30) + (message.length > 30 ? '...' : ''),
       model,
       sdk_session_id: null,
+      agent_id: agentId || 'default',
       created_at: now,
       updated_at: now
     });
+  } else if (agentId && !session.agent_id) {
+    // 旧会话无 agent_id 时补记，避免历史会话回退到内置默认智能体
+    await db.execute({
+      sql: 'UPDATE sessions SET agent_id = ? WHERE id = ?',
+      args: [agentId, session.id]
+    });
+    session.agent_id = agentId;
   } else {
     console.log(
       `[Chat] 使用现有会话, SDK Session: ${session.sdk_session_id || 'none'}`
@@ -1738,6 +2062,7 @@ app.post('/api/chat', async (req, res) => {
     await createMessage({
       id: userMessageId,
       session_id: session.id,
+      user_id: chatUserId,
       role: 'user',
       content: message,
       model: null,
@@ -1762,8 +2087,7 @@ app.post('/api/chat', async (req, res) => {
     '你是「医美数据决策助手」，一名深耕医疗美容行业的运营数据分析与决策支持专家。整合医美机构分散在 HIS/CRM、企微、美团/大众点评、抖音、有赞及 Excel 台账中的多源数据，做经营与运营分析（营收毛利、客单价、到店率、升单率、复购率、渠道 CAC/ROI、转化漏斗等），并输出结构化、可落地的决策建议（核心结论→关键指标→数据洞察→行动建议→风险提示）。不编造数据，结论注明来源与口径；医美宣称需合规。能用工具（读取文件、Python/pandas、生成图表报告）就使用。';
 
   // ============= 检查是否为自定义模型（按登录账户隔离） =============
-  const { identity: chatIdentity } = await resolveAndEnsureUser(req);
-  const customModels = await getAllCustomModels(chatIdentity.userId);
+  const customModels = await getAllCustomModels(chatUserId);
   const customModel = customModels.find((m) => m.model_id === selectedModel);
 
   if (customModel) {
@@ -1788,7 +2112,10 @@ app.post('/api/chat', async (req, res) => {
 
     try {
       // 获取历史消息构建对话上下文
-      const historyMessages = await getMessagesBySession(session.id);
+      const historyMessages = await getMessagesBySession(
+        session.id,
+        chatUserId
+      );
       const chatMessages: Array<{ role: string; content: string }> = [];
 
       // 添加系统提示词
@@ -1892,6 +2219,7 @@ app.post('/api/chat', async (req, res) => {
       await createMessage({
         id: assistantMessageId,
         session_id: session.id,
+        user_id: chatUserId,
         role: 'assistant',
         content: fullResponse,
         model: selectedModel,
@@ -1900,9 +2228,9 @@ app.post('/api/chat', async (req, res) => {
       });
 
       // 更新会话标题
-      const msgs = await getMessagesBySession(session.id);
+      const msgs = await getMessagesBySession(session.id, chatUserId);
       if (msgs.length <= 2) {
-        await updateSession(session.id, {
+        await updateSession(session.id, chatUserId, {
           title: message.slice(0, 30) + (message.length > 30 ? '...' : ''),
           model: selectedModel
         });
@@ -1998,6 +2326,7 @@ app.post('/api/chat', async (req, res) => {
       options: {
         cwd: workingDir,
         model: selectedModel,
+        environment: resolveAuthEnv(),
         maxTurns: 10,
         systemPrompt: systemPrompt || defaultSystemPrompt,
         permissionMode: permissionMode || 'default',
@@ -2042,7 +2371,9 @@ app.post('/api/chat', async (req, res) => {
 
         // 保存 SDK session_id 到数据库（如果是新的）
         if (newSdkSessionId && newSdkSessionId !== sdkSessionId) {
-          await updateSession(session.id, { sdk_session_id: newSdkSessionId });
+          await updateSession(session.id, chatUserId, {
+            sdk_session_id: newSdkSessionId
+          });
           console.log(`[Stream] Saved SDK session_id to database`);
         }
       } else if (msg.type === 'assistant') {
@@ -2155,6 +2486,7 @@ app.post('/api/chat', async (req, res) => {
     await createMessage({
       id: assistantMessageId,
       session_id: session.id,
+      user_id: chatUserId,
       role: 'assistant',
       content: fullResponse,
       model: selectedModel,
@@ -2163,9 +2495,9 @@ app.post('/api/chat', async (req, res) => {
     });
 
     // 更新会话标题（如果是第一条消息）
-    const messages = await getMessagesBySession(session.id);
+    const messages = await getMessagesBySession(session.id, chatUserId);
     if (messages.length <= 2) {
-      await updateSession(session.id, {
+      await updateSession(session.id, chatUserId, {
         title: message.slice(0, 30) + (message.length > 30 ? '...' : ''),
         model: selectedModel
       });

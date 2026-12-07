@@ -75,11 +75,11 @@ export function NewChatView({
   const [previewPrompt, setPreviewPrompt] = useState('');
 
   return (
-    <div className="min-h-full flex flex-col items-center justify-center px-6 py-12">
+    <div className="min-h-full flex flex-col items-center justify-center px-4 py-8 sm:px-6 sm:py-12">
       <div className="w-full max-w-5xl">
         {/* 标题 */}
         <h1
-          className="text-center text-[32px] font-semibold mb-8"
+          className="text-center text-[26px] sm:text-[32px] font-semibold mb-6 sm:mb-8"
           style={{ color: 'var(--app-text)' }}
         >
           {APP_CONFIG.name}，我帮你

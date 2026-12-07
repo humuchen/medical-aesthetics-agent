@@ -10,6 +10,7 @@ import {
 } from '../utils/icons';
 import { Tag } from './ui/Tag';
 import { PermissionRequest } from '../types';
+import { TOOL_COLOR } from '../constants/toolVisuals';
 
 interface PermissionDialogProps {
   visible: boolean;
@@ -19,20 +20,20 @@ interface PermissionDialogProps {
 }
 
 const TOOL_CONFIG: Record<string, { icon: React.ReactNode; color: string; label: string }> = {
-  Bash: { icon: <TerminalIcon />, color: '#e34d59', label: '执行命令' },
-  Write: { icon: <EditIcon />, color: '#0052d9', label: '写入文件' },
-  Edit: { icon: <EditIcon />, color: '#0052d9', label: '编辑文件' },
-  Read: { icon: <FileIcon />, color: '#2ba471', label: '读取文件' },
-  ListDir: { icon: <FolderOpenIcon />, color: '#ed7b2f', label: '列出目录' },
-  Search: { icon: <SearchIcon />, color: '#8a6be5', label: '搜索' },
-  Grep: { icon: <SearchIcon />, color: '#8a6be5', label: '文本搜索' },
-  Delete: { icon: <DeleteIcon />, color: '#e34d59', label: '删除文件' },
+  Bash: { icon: <TerminalIcon />, color: TOOL_COLOR.execute, label: '执行命令' },
+  Write: { icon: <EditIcon />, color: TOOL_COLOR.write, label: '写入文件' },
+  Edit: { icon: <EditIcon />, color: TOOL_COLOR.write, label: '编辑文件' },
+  Read: { icon: <FileIcon />, color: TOOL_COLOR.read, label: '读取文件' },
+  ListDir: { icon: <FolderOpenIcon />, color: TOOL_COLOR.list, label: '列出目录' },
+  Search: { icon: <SearchIcon />, color: TOOL_COLOR.search, label: '搜索' },
+  Grep: { icon: <SearchIcon />, color: TOOL_COLOR.search, label: '文本搜索' },
+  Delete: { icon: <DeleteIcon />, color: TOOL_COLOR.execute, label: '删除文件' },
 };
 
 const getToolConfig = (toolName: string) =>
   TOOL_CONFIG[toolName] || {
     icon: <Code1Icon />,
-    color: '#666666',
+    color: TOOL_COLOR.other,
     label: toolName,
   };
 
@@ -157,7 +158,11 @@ export function PermissionDialog({ visible, request, onAllow, onDeny }: Permissi
         {request.toolName === 'Bash' && (
           <div
             className="flex items-start gap-2 text-sm p-3 rounded-lg"
-            style={{ backgroundColor: 'rgba(227, 77, 89, 0.1)', color: 'var(--app-danger)' }}
+            style={{
+              backgroundColor:
+                'color-mix(in srgb, var(--app-danger) 10%, transparent)',
+              color: 'var(--app-danger)',
+            }}
           >
             <span className="flex-shrink-0">⚠️</span>
             <span>此操作将在您的系统上执行命令，请确认命令内容安全可信。</span>
@@ -168,7 +173,11 @@ export function PermissionDialog({ visible, request, onAllow, onDeny }: Permissi
           request.toolName === 'Delete') && (
           <div
             className="flex items-start gap-2 text-sm p-3 rounded-lg"
-            style={{ backgroundColor: 'rgba(59, 130, 246, 0.1)', color: 'var(--app-accent)' }}
+            style={{
+              backgroundColor:
+                'color-mix(in srgb, var(--app-accent) 10%, transparent)',
+              color: 'var(--app-accent)',
+            }}
           >
             <span className="flex-shrink-0">📝</span>
             <span>此操作将修改您的文件系统，请确认操作正确。</span>

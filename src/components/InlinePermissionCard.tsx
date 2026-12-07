@@ -9,6 +9,7 @@ import {
   DeleteIcon,
 } from '../utils/icons';
 import { PermissionRequest } from '../types';
+import { TOOL_COLOR } from '../constants/toolVisuals';
 
 interface InlinePermissionCardProps {
   request: PermissionRequest;
@@ -16,26 +17,26 @@ interface InlinePermissionCardProps {
   onDeny: () => void;
 }
 
-// 工具名称到图标和颜色的映射
+// 工具名称到图标和颜色的映射（颜色取自统一语义色板）
 const TOOL_CONFIG: Record<string, { icon: React.ReactNode; color: string; label: string }> = {
-  'Bash': { icon: <TerminalIcon />, color: '#e34d59', label: '执行命令' },
-  'Write': { icon: <EditIcon />, color: '#0052d9', label: '写入文件' },
-  'Edit': { icon: <EditIcon />, color: '#0052d9', label: '编辑文件' },
-  'Read': { icon: <FileIcon />, color: '#2ba471', label: '读取文件' },
-  'ReadFile': { icon: <FileIcon />, color: '#2ba471', label: '读取文件' },
-  'ListDir': { icon: <FolderOpenIcon />, color: '#ed7b2f', label: '列出目录' },
-  'Search': { icon: <SearchIcon />, color: '#8a6be5', label: '搜索' },
-  'Grep': { icon: <SearchIcon />, color: '#8a6be5', label: '文本搜索' },
-  'Delete': { icon: <DeleteIcon />, color: '#e34d59', label: '删除文件' },
-  'DeleteFile': { icon: <DeleteIcon />, color: '#e34d59', label: '删除文件' },
+  'Bash': { icon: <TerminalIcon />, color: TOOL_COLOR.execute, label: '执行命令' },
+  'Write': { icon: <EditIcon />, color: TOOL_COLOR.write, label: '写入文件' },
+  'Edit': { icon: <EditIcon />, color: TOOL_COLOR.write, label: '编辑文件' },
+  'Read': { icon: <FileIcon />, color: TOOL_COLOR.read, label: '读取文件' },
+  'ReadFile': { icon: <FileIcon />, color: TOOL_COLOR.read, label: '读取文件' },
+  'ListDir': { icon: <FolderOpenIcon />, color: TOOL_COLOR.list, label: '列出目录' },
+  'Search': { icon: <SearchIcon />, color: TOOL_COLOR.search, label: '搜索' },
+  'Grep': { icon: <SearchIcon />, color: TOOL_COLOR.search, label: '文本搜索' },
+  'Delete': { icon: <DeleteIcon />, color: TOOL_COLOR.execute, label: '删除文件' },
+  'DeleteFile': { icon: <DeleteIcon />, color: TOOL_COLOR.execute, label: '删除文件' },
 };
 
 // 获取工具配置
 const getToolConfig = (toolName: string) => {
-  return TOOL_CONFIG[toolName] || { 
-    icon: <Code1Icon />, 
-    color: '#666666', 
-    label: toolName 
+  return TOOL_CONFIG[toolName] || {
+    icon: <Code1Icon />,
+    color: TOOL_COLOR.other,
+    label: toolName
   };
 };
 
@@ -98,11 +99,11 @@ export function InlinePermissionCard({ request, onAllow, onDeny }: InlinePermiss
       
       {/* 危险操作警告标记 */}
       {isDangerous && (
-        <span 
+        <span
           className="text-xs px-2 py-0.5 rounded"
-          style={{ 
-            backgroundColor: 'rgba(227, 77, 89, 0.1)',
-            color: '#e34d59'
+          style={{
+            backgroundColor: 'color-mix(in srgb, var(--app-danger) 10%, transparent)',
+            color: 'var(--app-danger)'
           }}
         >
           ⚠️ 危险操作
@@ -124,7 +125,7 @@ export function InlinePermissionCard({ request, onAllow, onDeny }: InlinePermiss
         <Button
           size="sm"
           variant="filled"
-          tint="#2ba471"
+          tint="var(--app-success)"
           onClick={onAllow}
           style={{ fontWeight: 500 }}
         >

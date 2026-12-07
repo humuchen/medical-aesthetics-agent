@@ -28,8 +28,15 @@ import type { LucideIcon } from 'lucide-react';
 import { toast } from './ui/Toast';
 import { Textarea } from './ui/Textarea';
 import { ModelPicker } from './ModelPicker';
+import { ContextUsageControl } from './ContextUsagePanel';
 import { Model, PermissionMode } from '../types';
 import { PERMISSION_MODE_CONFIG } from '../constants/permission';
+
+/**
+ * 上下文用量入口开关：当前面板为原型演示数据（DEMO_USAGE_CATEGORIES），
+ * 暂无真实用量统计 API 可接入，先隐藏入口；API 就绪后置回 true
+ */
+const SHOW_CONTEXT_USAGE = false;
 
 interface ComposerProps {
   inputValue: string;
@@ -224,18 +231,10 @@ export function Composer({
     if (!permOpen && !plusOpen) return;
     const handleMouseDown = (event: MouseEvent) => {
       const target = event.target as Node;
-      if (
-        permOpen &&
-        permRef.current &&
-        !permRef.current.contains(target)
-      ) {
+      if (permOpen && permRef.current && !permRef.current.contains(target)) {
         setPermOpen(false);
       }
-      if (
-        plusOpen &&
-        plusRef.current &&
-        !plusRef.current.contains(target)
-      ) {
+      if (plusOpen && plusRef.current && !plusRef.current.contains(target)) {
         setPlusOpen(false);
       }
     };
@@ -328,7 +327,7 @@ export function Composer({
                 onClick={() => setPlusOpen(!plusOpen)}
               />
 
-              {/* 「+」弹出菜单（图1 glisse 毛玻璃卡片，二级子菜单悬停展开） */}
+              {/* 「+」弹出菜单（glisse 毛玻璃卡片，二级子菜单悬停展开） */}
               {plusOpen && (
                 <Glass
                   className="glass-dropdown absolute z-[1200]"
@@ -424,7 +423,6 @@ export function Composer({
                                   />
                                 )}
                               </button>
-
                             </div>
                           );
                         })}
@@ -518,7 +516,7 @@ export function Composer({
                 />
               </Button>
 
-              {/* 权限模式面板（图1 glisse Combobox 同款） */}
+              {/* 权限模式面板（glisse Combobox） */}
               {permOpen && (
                 <Glass
                   className="glass-dropdown absolute z-[1200]"
@@ -589,6 +587,9 @@ export function Composer({
               onOpenAddModel={onOpenAddModel}
               disabled={models.length === 0}
             />
+
+            {/* 上下文用量（原型 · 图9）：暂无真实用量 API，入口先隐藏（见 SHOW_CONTEXT_USAGE） */}
+            {SHOW_CONTEXT_USAGE && <ContextUsageControl />}
 
             <Button
               variant="glass"

@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { Routes, Route, useNavigate, useParams } from 'react-router-dom';
+import { SidebarInset, SidebarProvider } from 'glisse';
 
-import { SettingsProvider } from './contexts/SettingsContext';
+import { SettingsProvider, useSettings } from './contexts/SettingsContext';
 import { useAgents } from './hooks/useAgents';
 import { useTheme } from './hooks/useTheme';
 import { useAccentColor } from './hooks/useAccentColor';
@@ -33,9 +34,9 @@ function App() {
 function AppContent() {
   const navigate = useNavigate();
   const { sessionId: urlSessionId } = useParams<{ sessionId: string }>();
+  const { settings } = useSettings();
 
   // ===== UI 状态 =====
-  const [sidebarOpen, setSidebarOpen] = useState(true);
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] =
     useState<SettingsTabKey>('general');
@@ -66,6 +67,8 @@ function AppContent() {
     sessionModels,
     fetchSessions,
     deleteSession,
+    deleteSessions,
+    renameSession,
     updateSessionModel,
     addSession,
     updateSession,
@@ -74,11 +77,12 @@ function AppContent() {
 
   // 聊天 Hook
   const {
-    isLoading,
+    streamingSessionIds,
     inputValue,
     setInputValue,
     permissionRequest,
     sendMessage,
+    editMessage,
     handleStop,
     handlePermissionAllow,
     handlePermissionDeny
@@ -95,10 +99,16 @@ function AppContent() {
     setSessions
   });
 
-  // 获取当前会话的 Agent
+  // 获取当前会话的 Agent（新对话页跟随账户「默认智能体」配置）
   const currentAgent = currentSession?.agentId
     ? getAgent(currentSession.agentId)
-    : getAgent('default');
+    : getAgent(settings.defaultAgentId || 'default') || getAgent('default');
+
+  // 输入区加载状态按会话维度判断：仅当前会话正在流式输出时显示「停止」按钮，
+  // 避免后台会话输出中时切换到已完成会话仍显示停止状态
+  const isSessionLoading = currentSessionId
+    ? streamingSessionIds.has(currentSessionId)
+    : false;
 
   // 从 URL 同步 sessionId
   useEffect(() => {
@@ -147,7 +157,12 @@ function AppContent() {
         persistDefaultModel(modelId);
       }
     },
-    [currentSessionId, updateSessionModel, setSelectedModel, persistDefaultModel]
+    [
+      currentSessionId,
+      updateSessionModel,
+      setSelectedModel,
+      persistDefaultModel
+    ]
   );
 
   // 删除会话处理
@@ -159,6 +174,23 @@ function AppContent() {
       }
     },
     [deleteSession, navigate]
+  );
+
+  // 批量删除会话处理
+  const handleDeleteSessions = useCallback(
+    async (sessionIds: string[]) => {
+      const navigateTo = await deleteSessions(sessionIds);
+      if (navigateTo) {
+        navigate(navigateTo);
+      }
+    },
+    [deleteSessions, navigate]
+  );
+
+  // 重命名会话处理
+  const handleRenameSession = useCallback(
+    (sessionId: string, title: string) => renameSession(sessionId, title),
+    [renameSession]
   );
 
   // 侧边栏事件处理
@@ -267,70 +299,72 @@ function AppContent() {
   );
 
   return (
-    <div
-      className="app-shell flex h-screen w-screen"
+    <SidebarProvider
+      className="app-shell h-screen w-screen"
       style={{ backgroundColor: 'var(--app-bg)' }}
     >
       <div className="app-backdrop" data-glisse-backdrop aria-hidden="true" />
       <ToastViewport />
 
-      {/* 侧边栏 */}
+      {/* 侧边栏（glisse Sidebar：收缩 / 展开由 SidebarTrigger 与 Ctrl/⌘+B 控制） */}
       <Sidebar
         sessions={sessions}
         currentSessionId={currentSessionId}
-        sidebarOpen={sidebarOpen}
         onNewChat={handleNewChat}
         onSelectSession={handleSelectSession}
         onDeleteSession={handleDeleteSession}
+        onDeleteSessions={handleDeleteSessions}
+        onRenameSession={handleRenameSession}
         onOpenSettings={() => handleOpenSettings()}
       />
 
-      {/* 主内容区 */}
-      <main
-        className="app-main flex-1 flex flex-col min-w-0"
+      {/* 主内容区（SidebarInset 即 <main>：交叉轴拉伸定高，
+          消息列表 overflow-y-auto 在其列向主轴上自动收缩为内部滚动区，
+          避免 scrollIntoView 将外层容器整体滚走） */}
+      <SidebarInset
+        className="app-main min-h-0"
         style={{ backgroundColor: 'var(--app-bg)' }}
       >
         {/* 顶部栏 */}
         <Header
-          sidebarOpen={sidebarOpen}
           theme={theme}
           currentSession={currentSession}
           currentAgent={currentAgent}
           models={models}
-          onToggleSidebar={() => setSidebarOpen(!sidebarOpen)}
           onToggleTheme={toggleTheme}
         />
 
-        {/* 聊天页面 */}
-        <ChatPage
-          currentSession={currentSession}
-          models={models}
-          selectedModel={selectedModel}
-          agents={agents}
-          isLoading={isLoading}
-          inputValue={inputValue}
-          permissionRequest={permissionRequest}
-          permissionMode={permissionMode}
-          onSendMessage={sendMessage}
-          onStop={handleStop}
-          onInputChange={setInputValue}
-          onModelChange={updateCurrentSessionModel}
-          onPermissionAllow={handlePermissionAllow}
-          onPermissionDeny={handlePermissionDeny}
-          onPermissionModeChange={setPermissionMode}
-          onOpenAddModel={() => setAddModelOpen(true)}
-        />
+          {/* 聊天页面 */}
+          <ChatPage
+            currentSession={currentSession}
+            models={models}
+            selectedModel={selectedModel}
+            agents={agents}
+            isLoading={isSessionLoading}
+            inputValue={inputValue}
+            permissionRequest={permissionRequest}
+            permissionMode={permissionMode}
+            onSendMessage={sendMessage}
+            onStop={handleStop}
+            onInputChange={setInputValue}
+            onModelChange={updateCurrentSessionModel}
+            onPermissionAllow={handlePermissionAllow}
+            onPermissionDeny={handlePermissionDeny}
+            onPermissionModeChange={setPermissionMode}
+            onOpenAddModel={() => setAddModelOpen(true)}
+            onEditMessage={editMessage}
+          />
 
-        {/* 底部免责声明（仅新对话欢迎页显示，对话中隐藏） */}
-        {(!currentSession || currentSession.messages.length === 0) && (
-          <p
-            className="text-center text-xs py-2 flex-shrink-0"
-            style={{ color: 'var(--app-text-placeholder)' }}
-          >
-            内容由 AI 生成，请核实重要信息
-          </p>
-        )}
-      </main>
+          {/* 底部免责声明（仅新对话欢迎页显示，对话中隐藏） */}
+          {(!currentSession || currentSession.messages.length === 0) && (
+            <p
+              className="text-center text-xs py-2 flex-shrink-0"
+              style={{ color: 'var(--app-text-placeholder)' }}
+            >
+              内容由 AI 生成，请核实重要信息
+            </p>
+          )}
+      </SidebarInset>
 
       {/* 设置弹框 */}
       <SettingsDialog
@@ -352,7 +386,7 @@ function AppContent() {
         onRefreshModels={fetchModels}
       />
 
-      {/* 添加模型弹框（图7，供输入区模型下拉「配置自定义模型」入口） */}
+      {/* 添加模型弹框（供输入区模型下拉「配置自定义模型」入口） */}
       <AddModelDialog
         open={addModelOpen}
         editing={null}
@@ -362,7 +396,7 @@ function AppContent() {
           setAddModelOpen(false);
         }}
       />
-    </div>
+    </SidebarProvider>
   );
 }
 

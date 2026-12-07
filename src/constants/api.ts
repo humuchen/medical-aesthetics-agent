@@ -11,11 +11,17 @@ export const API_PATHS = {
   /** 会话列表接口 */
   sessions: '/api/sessions',
 
+  /** 消息接口（编辑用户消息并重开对话） */
+  messages: '/api/messages',
+
   /** 模型列表接口 */
   models: '/api/models',
 
   /** 自定义模型接口（按登录账户隔离） */
   customModels: '/api/custom-models',
+
+  /** 自定义模型连接测试（真实请求 OpenAI 兼容 API） */
+  customModelsTest: '/api/custom-models/test',
 
   /** 自定义智能体接口（按登录账户隔离） */
   customAgents: '/api/custom-agents',

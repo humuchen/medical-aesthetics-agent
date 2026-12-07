@@ -5,7 +5,7 @@
 
 export const APP_CONFIG = {
   /** 应用名称 */
-  name: '医美行业 Agent',
+  name: 'AgentHarness',
 
   /** 应用名称首字母（用于 Logo） */
   nameInitial: '医',

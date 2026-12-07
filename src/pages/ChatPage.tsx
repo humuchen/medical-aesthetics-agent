@@ -35,6 +35,8 @@ interface ChatPageProps {
   onPermissionModeChange: (mode: PermissionMode) => void;
   /** 打开「添加模型」弹框 */
   onOpenAddModel: () => void;
+  /** 编辑用户消息并从此处重新开始对话 */
+  onEditMessage: (messageId: string, newContent: string) => void;
 }
 
 interface NewChatOptions {
@@ -59,7 +61,8 @@ export function ChatPage({
   onPermissionAllow,
   onPermissionDeny,
   onPermissionModeChange,
-  onOpenAddModel
+  onOpenAddModel,
+  onEditMessage
 }: ChatPageProps) {
   const navigate = useNavigate();
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -180,7 +183,7 @@ export function ChatPage({
           <div
             ref={scrollContainerRef}
             onScroll={handleMessagesScroll}
-            className="flex-1 overflow-y-auto p-6"
+            className="flex-1 overflow-y-auto p-3 sm:p-6"
           >
             <div className="max-w-5xl mx-auto">
               <ChatMessages
@@ -190,12 +193,14 @@ export function ChatPage({
                 permissionRequest={permissionRequest}
                 onPermissionAllow={onPermissionAllow}
                 onPermissionDeny={onPermissionDeny}
+                isLoading={isLoading}
+                onEditMessage={onEditMessage}
               />
             </div>
           </div>
 
           {/* 输入区域 */}
-          <div className="relative px-4 pb-4 pt-2 flex-shrink-0">
+          <div className="relative px-3 pb-3 pt-2 sm:px-4 sm:pb-4 flex-shrink-0">
             {/* 快速下滑到底部按钮（上翻浏览时显示） */}
             {showScrollToBottom && (
               <div className="absolute inset-x-0 -top-12 z-10 flex justify-center pointer-events-none">

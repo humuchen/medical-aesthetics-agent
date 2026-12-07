@@ -34,8 +34,8 @@ function dotColor(modelId: string) {
 }
 
 /**
- * 模型选择下拉（原型 · 图6）
- * 图1 glisse Combobox 同款弹层：毛玻璃卡片 + 圆角胶囊高亮行
+ * 模型选择下拉
+ * glisse Combobox 同款弹层：毛玻璃卡片 + 圆角胶囊高亮行
  */
 export function ModelPicker({
   models,
@@ -100,7 +100,7 @@ export function ModelPicker({
         />
       </Button>
 
-      {/* 下拉面板（图1 glisse Combobox 同款） */}
+      {/* 下拉面板（glisse Combobox） */}
       {open && (
         <Glass
           className="glass-dropdown absolute z-[1200]"
@@ -168,7 +168,10 @@ export function ModelPicker({
 
           {/* 底部：配置自定义模型 */}
           <div className="p-2 pt-0">
-            <div className="glass-dropdown__divider" style={{ marginBottom: 6 }} />
+            <div
+              className="glass-dropdown__divider"
+              style={{ marginBottom: 6 }}
+            />
             <button
               type="button"
               className="glass-dropdown__item"

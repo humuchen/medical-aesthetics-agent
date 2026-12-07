@@ -58,6 +58,8 @@ export interface Session {
   cwd?: string;
   permissionMode?: PermissionMode;
   createdAt: Date;
+  /** 最近一次更新时间（服务端 updated_at），用于「最近」列表展示相对时间 */
+  updatedAt?: Date;
   messages: Message[];
 }
 
