@@ -375,7 +375,7 @@ html[data-theme='dark'] .app-backdrop {
   color: var(--app-text-muted);
 }
 
-/* ===== Tooltip ===== */
+/* ===== Tooltip（glisse 玻璃气泡，portal 定位） ===== */
 .app-tooltip {
   position: relative;
   display: inline-flex;
@@ -383,38 +383,43 @@ html[data-theme='dark'] .app-backdrop {
 }
 
 .app-tooltip__bubble {
-  position: absolute;
-  left: 50%;
-  transform: translate(-50%, 4px);
-  padding: 5px 9px;
-  border-radius: var(--app-radius-small);
-  background: var(--app-text);
-  color: var(--app-bg);
+  position: fixed;
+  left: 0;
+  top: 0;
+  /* 高于 .app-overlay(2000)、低于 Toast(10000) */
+  z-index: 3000;
+  max-width: calc(100vw - 16px);
+  padding: 5px 10px;
+  border-radius: 8px;
   font-size: 12px;
   line-height: 1.4;
-  white-space: nowrap;
+  color: var(--lg-foreground);
+  overflow-wrap: break-word;
   pointer-events: none;
   opacity: 0;
   visibility: hidden;
-  transition: opacity 0.15s ease, transform 0.15s ease, visibility 0.15s;
-  box-shadow: var(--app-shadow-1);
-  z-index: 1000;
+  transition: opacity 0.15s ease, visibility 0.15s;
+  will-change: opacity;
 }
 
-.app-tooltip[data-placement='bottom'] .app-tooltip__bubble {
-  top: 100%;
-}
-
-.app-tooltip[data-placement='top'] .app-tooltip__bubble,
-.app-tooltip:not([data-placement]) .app-tooltip__bubble {
-  bottom: 100%;
-  transform: translate(-50%, -4px);
-}
-
-.app-tooltip[data-open='true'] .app-tooltip__bubble {
+.app-tooltip__bubble[data-open='true'] {
   opacity: 1;
   visibility: visible;
-  transform: translate(-50%, 0);
+}
+
+/* 进出场位移放在内层，避免 transform 干扰 fixed 定位测量 */
+.app-tooltip__bubble-inner {
+  display: block;
+  transform: translateY(4px);
+  transition: transform 0.15s ease;
+}
+
+.app-tooltip__bubble[data-placement='bottom'] .app-tooltip__bubble-inner {
+  transform: translateY(-4px);
+}
+
+.app-tooltip__bubble[data-open='true'] .app-tooltip__bubble-inner {
+  transform: translateY(0);
 }
 
 /* ===== Tag ===== */
