@@ -69,6 +69,8 @@ export function ChatPage({
   const scrollContainerRef = useRef<HTMLDivElement>(null);
   const isNearBottomRef = useRef(true);
   const [showScrollToBottom, setShowScrollToBottom] = useState(false);
+  // 输入区弹层（+菜单 / 权限面板 / 模型下拉）展开时隐藏「滚动到底部」按钮，避免重叠
+  const [composerPopupOpen, setComposerPopupOpen] = useState(false);
 
   // 滚动到底部
   const scrollToBottom = useCallback((behavior: ScrollBehavior = 'smooth') => {
@@ -201,8 +203,8 @@ export function ChatPage({
 
           {/* 输入区域 */}
           <div className="relative px-3 pb-3 pt-2 sm:px-4 sm:pb-4 flex-shrink-0">
-            {/* 快速下滑到底部按钮（上翻浏览时显示） */}
-            {showScrollToBottom && (
+            {/* 快速下滑到底部按钮（上翻浏览时显示；弹层展开时隐藏避免重叠） */}
+            {showScrollToBottom && !composerPopupOpen && (
               <div className="absolute inset-x-0 -top-12 z-10 flex justify-center pointer-events-none">
                 <button
                   type="button"
@@ -236,6 +238,7 @@ export function ChatPage({
                 permissionMode={permissionMode}
                 onPermissionModeChange={onPermissionModeChange}
                 onOpenAddModel={onOpenAddModel}
+                onPopupOpenChange={setComposerPopupOpen}
               />
             </div>
           </div>

@@ -11,6 +11,8 @@ interface ModelPickerProps {
   onModelChange: (modelId: string) => void;
   /** 打开「添加模型」弹框 */
   onOpenAddModel: () => void;
+  /** 下拉展开状态变化回调（用于外部联动隐藏悬浮元素，避免遮挡） */
+  onOpenChange?: (open: boolean) => void;
   disabled?: boolean;
 }
 
@@ -43,11 +45,17 @@ export function ModelPicker({
   selectedModel,
   onModelChange,
   onOpenAddModel,
+  onOpenChange,
   disabled
 }: ModelPickerProps) {
   const [open, setOpen] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const isMobile = useIsMobile();
+
+  // 展开状态变化时通知外部（如隐藏「滚动到底部」悬浮按钮）
+  useEffect(() => {
+    onOpenChange?.(open);
+  }, [open, onOpenChange]);
 
   // 点击外部 / Esc 关闭（移动端 Sheet 自带下滑 / 点遮罩 / Esc 关闭，无需外部监听，
   // 否则 mousedown 会在 click 前提前收起 Sheet，导致点选失效）
