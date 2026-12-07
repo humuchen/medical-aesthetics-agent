@@ -107,7 +107,8 @@ export function ModelPicker({
           style={{
             bottom: 'calc(100% + 8px)',
             right: 0,
-            width: 300,
+            // 窄屏时随视口收缩（min() 在桌面端始终取 300px，行为不变）
+            width: 'min(300px, calc(100vw - 24px))',
             borderRadius: 20
           }}
           role="listbox"
@@ -154,7 +155,7 @@ export function ModelPicker({
                     )}
                   </span>
                   <span
-                    className="text-[11px] font-mono truncate max-w-[90px] flex-shrink-0"
+                    className="model-picker-id text-[11px] font-mono truncate max-w-[90px] flex-shrink-0"
                     style={{ color: 'var(--app-text-placeholder)' }}
                     title={model.description || model.modelId}
                   >

@@ -493,7 +493,7 @@ export function Composer({
             <div className="relative" ref={permRef}>
               <Button
                 variant="glass"
-                className="glisse-text-button"
+                className="glisse-text-button flex-shrink-0"
                 size="sm"
                 icon={
                   <ShieldCheck

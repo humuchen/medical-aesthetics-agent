@@ -24,8 +24,9 @@ export function TabSection({
 }) {
   return (
     <section className="mb-8">
-      <div className="flex items-center justify-between mb-3">
-        <div>
+      {/* 窄容器时标题与右侧动作换行排列，避免按钮被挤压成一字一行 */}
+      <div className="flex items-center justify-between gap-3 flex-wrap mb-3">
+        <div className="min-w-0">
           <h2
             className="text-[15px] font-semibold"
             style={{ color: 'var(--app-text)' }}

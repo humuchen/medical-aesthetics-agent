@@ -102,8 +102,8 @@ export function DatabaseTab() {
 
           {/* 表信息 */}
           <div className="p-3 rounded-lg" style={{ backgroundColor: 'var(--app-component)' }}>
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="flex items-center gap-2 flex-shrink-0">
                 <span className="text-sm font-medium" style={{ color: 'var(--app-text)' }}>
                   数据表
                 </span>
@@ -126,8 +126,8 @@ export function DatabaseTab() {
             className="p-4 rounded-lg border"
             style={{ backgroundColor: 'var(--app-surface)', borderColor: 'var(--app-danger-border, #fde2e2)' }}
           >
-            <div className="flex items-center justify-between">
-              <div>
+            <div className="flex items-center justify-between gap-3 flex-wrap">
+              <div className="min-w-0">
                 <div className="text-sm font-medium" style={{ color: 'var(--app-text)' }}>
                   清空数据库
                 </div>

@@ -185,9 +185,9 @@ export function AddModelDialog({
       <div className="p-5 space-y-4">
         {/* 供应商 */}
         <div>
-          <div className="flex items-center justify-between mb-1.5">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
             <label
-              className="text-[13px] font-medium"
+              className="text-[13px] font-medium min-w-0"
               style={FIELD_LABEL_STYLE}
             >
               供应商（仅支持 OpenAI 兼容协议 API）
@@ -196,7 +196,7 @@ export function AddModelDialog({
               href="https://platform.openai.com/docs/api-reference"
               target="_blank"
               rel="noreferrer noopener"
-              className="flex items-center gap-1 text-xs hover:underline"
+              className="flex items-center gap-1 text-xs hover:underline flex-shrink-0 whitespace-nowrap"
               style={{ color: 'var(--app-accent)' }}
             >
               查看文档
@@ -265,6 +265,7 @@ export function AddModelDialog({
             />
             <Button
               variant="glass"
+              className="flex-shrink-0"
               onClick={handleTestConnection}
               loading={testing}
             >

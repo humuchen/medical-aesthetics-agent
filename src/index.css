@@ -340,6 +340,11 @@ html[data-theme='dark'] .app-backdrop {
   box-shadow: none;
 }
 
+/* 按钮文字不随窄容器折行成一字一行（桌面端按钮本就不换行，行为不变） */
+.lg-button {
+  white-space: nowrap;
+}
+
 .glisse-text-button:hover {
   --lg-glass: var(--app-component-hover);
 }
@@ -777,6 +782,13 @@ html[data-theme='dark'] .chat-markdown :not(pre) > code {
   background-color: var(--app-component);
 }
 
+/* 表格包裹层：内容超宽时横向滚动；桌面端表格不超宽时无滚动条，展示不变 */
+.md-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 /* ===== 工具类 ===== */
 @layer utilities {
   .scrollbar-thin {
@@ -1040,6 +1052,12 @@ button:disabled {
   box-shadow: inset 0 0 0 0.5px var(--lg-edge);
 }
 
+/* 移动端（sidebar 收成浮层）时，折叠按钮悬浮于内容区左上角，
+   页头标题需向右让位，避免重叠 */
+.lg-sidebar-wrapper:has(> .lg-sidebar[data-mobile]) .settings-inset-header {
+  padding-left: 56px;
+}
+
 /* ===== 统一下拉弹层：对齐 glisse Combobox 卡片效果（毛玻璃 + 圆角胶囊高亮行） =====
    配合 <Glass> 使用；卡片圆角 20、列表 padding 6、行高 32、行圆角 14，
    参数取自 glisse .lg-combobox-card / .lg-menu-item / .lg-menu-plate */
@@ -1221,4 +1239,40 @@ button:disabled {
   background: rgba(0, 0, 0, 0.3);
   transform: translate(-50%, -50%);
   pointer-events: none;
+}
+
+/* ===== 移动端适配（≤640px；桌面端不受影响） ===== */
+@media (max-width: 640px) {
+  /* 弹窗遮罩留边收窄，给内容更多空间 */
+  .app-overlay {
+    padding: 12px;
+  }
+
+  /* 设置行改为上下两行：标题/描述不再被右侧控件挤压成一字一行 */
+  .setting-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
+  }
+
+  .setting-row > div:last-child {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+
+  /* 聊天内表格：保证最小列宽，配合 .md-table-wrap 横向滚动，避免逐字竖排 */
+  .chat-markdown th,
+  .chat-markdown td {
+    min-width: 7em;
+  }
+
+  /* 统一下拉弹层不超出视口 */
+  .glass-dropdown {
+    max-width: calc(100vw - 24px);
+  }
+
+  /* 模型下拉：窄屏只保留模型名，模型 ID 收起 */
+  .model-picker-id {
+    display: none;
+  }
 }
