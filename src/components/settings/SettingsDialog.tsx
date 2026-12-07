@@ -13,6 +13,7 @@ import {
   Button,
   Glass,
   SearchField,
+  Sheet,
   Sidebar,
   SidebarContent,
   SidebarFooter,
@@ -37,6 +38,7 @@ import { AssistantTab } from './AssistantTab';
 import { DatabaseTab } from './DatabaseTab';
 import { Theme, CustomAgent, CustomModel } from '../../types';
 import { ModelFormValues } from '../AddModelDialog';
+import { useIsMobile } from '../../hooks/useIsMobile';
 
 interface SettingsDialogProps {
   open: boolean;
@@ -106,6 +108,9 @@ const TAB_TITLES: Record<SettingsTabKey, string> = {
   assistant: '助理',
   database: '数据库管理'
 };
+
+/** 全部设置项（移动端 Sheet 顶部的横向 tab 栏） */
+const ALL_TABS = MENU_GROUPS.flatMap((group) => group.items);
 
 /** 侧边栏顶部搜索：折叠成图标栏时随宽度收起 */
 function SidebarSearch({
@@ -177,6 +182,7 @@ export function SettingsDialog({
     initialTab || 'general'
   );
   const [search, setSearch] = useState('');
+  const isMobile = useIsMobile();
 
   // 每次打开时重置到指定 Tab
   useEffect(() => {
@@ -197,6 +203,85 @@ export function SettingsDialog({
       ? group.items.filter((item) => item.label.toLowerCase().includes(keyword))
       : group.items
   })).filter((group) => group.items.length > 0);
+
+  /** 当前 Tab 的设置内容（桌面侧栏布局与移动端 Sheet 共用） */
+  const renderTabContent = () => (
+    <div className={isMobile ? '' : 'max-w-2xl'}>
+      {activeTab === 'general' && <GeneralTab />}
+      {activeTab === 'profile' && <ProfileTab />}
+      {activeTab === 'personalize' && (
+        <PersonalizeTab
+          theme={theme}
+          onToggleTheme={onToggleTheme}
+          accentColor={accentColor}
+          onAccentChange={onAccentChange}
+          onAccentReset={onAccentReset}
+        />
+      )}
+      {activeTab === 'agents' && (
+        <AgentsTab
+          agents={agents}
+          onAdd={onAddAgent}
+          onUpdate={onUpdateAgent}
+          onDelete={onDeleteAgent}
+        />
+      )}
+      {activeTab === 'models' && (
+        <ModelsTab
+          customModels={customModels}
+          onSaveCustomModel={onSaveCustomModel}
+          onDeleteCustomModel={onDeleteCustomModel}
+          onRefreshModels={onRefreshModels}
+        />
+      )}
+      {activeTab === 'assistant' && <AssistantTab agents={agents} />}
+      {activeTab === 'database' && <DatabaseTab />}
+    </div>
+  );
+
+  // 移动端：底部抽屉（Sheet）承载，顶部横向 tab 切换；桌面端仍用侧栏弹框
+  if (isMobile) {
+    return (
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        title={TAB_TITLES[activeTab]}
+        handle
+        closeButton
+        snapPoints={[0.94]}
+        aria-label="设置"
+      >
+        <div
+          className="settings-sheet-tabs"
+          role="tablist"
+          aria-label="设置导航"
+        >
+          {ALL_TABS.map((item) => {
+            const Icon = item.icon;
+            const active = item.key === activeTab;
+            return (
+              <button
+                key={item.key}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                className={`settings-sheet-tab${
+                  active ? ' settings-sheet-tab--active' : ''
+                }`}
+                onClick={() => setActiveTab(item.key)}
+              >
+                <Icon size={14} />
+                {item.label}
+              </button>
+            );
+          })}
+        </div>
+        <div className="pb-6">{renderTabContent()}</div>
+      </Sheet>
+    );
+  }
 
   return (
     <div className="app-overlay">
@@ -265,7 +350,7 @@ export function SettingsDialog({
           {/* ===== 右侧内容 ===== */}
           <SidebarInset>
             <header
-              className="flex items-center justify-between px-6 py-4 border-b flex-shrink-0"
+              className="settings-inset-header flex items-center justify-between px-6 py-4 border-b flex-shrink-0"
               style={{ borderColor: 'var(--app-border)' }}
             >
               <h2
@@ -284,37 +369,7 @@ export function SettingsDialog({
             </header>
 
             <div className="flex-1 overflow-y-auto p-6">
-              <div className="max-w-2xl">
-                {activeTab === 'general' && <GeneralTab />}
-                {activeTab === 'profile' && <ProfileTab />}
-                {activeTab === 'personalize' && (
-                  <PersonalizeTab
-                    theme={theme}
-                    onToggleTheme={onToggleTheme}
-                    accentColor={accentColor}
-                    onAccentChange={onAccentChange}
-                    onAccentReset={onAccentReset}
-                  />
-                )}
-                {activeTab === 'agents' && (
-                  <AgentsTab
-                    agents={agents}
-                    onAdd={onAddAgent}
-                    onUpdate={onUpdateAgent}
-                    onDelete={onDeleteAgent}
-                  />
-                )}
-                {activeTab === 'models' && (
-                  <ModelsTab
-                    customModels={customModels}
-                    onSaveCustomModel={onSaveCustomModel}
-                    onDeleteCustomModel={onDeleteCustomModel}
-                    onRefreshModels={onRefreshModels}
-                  />
-                )}
-                {activeTab === 'assistant' && <AssistantTab agents={agents} />}
-                {activeTab === 'database' && <DatabaseTab />}
-              </div>
+              {renderTabContent()}
             </div>
           </SidebarInset>
         </SidebarProvider>

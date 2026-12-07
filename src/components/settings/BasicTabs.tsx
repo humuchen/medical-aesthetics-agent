@@ -161,7 +161,7 @@ export function ProfileTab() {
         description={`登录账户唯一标识（${IDENTITY_SOURCE_LABELS[identity.source]}），配置数据按此维度入库`}
       >
         <span
-          className="text-xs font-mono"
+          className="text-xs font-mono break-all"
           style={{ color: 'var(--app-text-placeholder)' }}
         >
           {identity.userId}

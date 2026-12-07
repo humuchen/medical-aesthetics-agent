@@ -22,8 +22,7 @@ const CAPABILITY_CHIPS: { label: string; title: string; prompt: string }[] = [
   {
     label: '获客分析',
     title: '分析上月各渠道获客成本与 ROI',
-    prompt:
-      '帮我分析上月各渠道获客成本（CAC）和 ROI，找出最该加投和该砍的渠道'
+    prompt: '帮我分析上月各渠道获客成本（CAC）和 ROI，找出最该加投和该砍的渠道'
   },
   {
     label: '客户分层',
@@ -49,8 +48,7 @@ const CAPABILITY_CHIPS: { label: string; title: string; prompt: string }[] = [
   {
     label: '知识库问答',
     title: '解读到店率、升单率、复购率的口径',
-    prompt:
-      '读取知识库中的指标字典，解释到店率、升单率、复购率的口径与公式'
+    prompt: '读取知识库中的指标字典，解释到店率、升单率、复购率的口径与公式'
   }
 ];
 
@@ -86,7 +84,7 @@ export function NewChatView({
         </h1>
 
         {/* 能力芯片 */}
-        <div className="flex flex-wrap justify-center gap-2 mb-6">
+        {/* <div className="flex flex-wrap justify-center gap-2 mb-6">
           {CAPABILITY_CHIPS.map((chip) => (
             <button
               key={chip.label}
@@ -97,7 +95,7 @@ export function NewChatView({
               {chip.label}
             </button>
           ))}
-        </div>
+        </div> */}
 
         {/* 输入卡片 */}
         <Composer

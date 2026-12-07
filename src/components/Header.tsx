@@ -7,6 +7,7 @@ import { Tag } from './ui/Tag';
 import { APP_CONFIG } from '../config';
 import { Model, Session, Agent, Theme } from '../types';
 import { ICON_MAP } from '../utils/iconMap';
+import { useIsMobile } from '../hooks/useIsMobile';
 
 interface HeaderProps {
   theme: Theme;
@@ -42,16 +43,19 @@ export function Header({
     );
   };
 
+  // 移动端顶栏精简：隐藏 Agent 徽标与主题切换（主题可在 设置 → 个性化 中切换）
+  const isMobile = useIsMobile();
+
   return (
     <Glass
-      className="h-14 flex justify-between items-center pr-4 flex-shrink-0"
+      className="app-header h-14 flex justify-between items-center pr-4 flex-shrink-0"
       style={{
         borderRadius: 0,
         paddingLeft: 'calc(1rem + var(--lg-sidebar-trigger-room, 0px))'
       }}
     >
-      <div className="flex items-center gap-3">
-        {!currentSession && currentAgent && (
+      <div className="flex items-center gap-3 min-w-0 flex-1">
+        {!isMobile && !currentSession && currentAgent && (
           <div
             className="w-7 h-7 rounded-lg flex items-center justify-center"
             style={{
@@ -76,25 +80,29 @@ export function Header({
           </Tag>
         )}
       </div>
-      <div className="flex items-center gap-2">
-        <Tooltip
-          content={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
-          placement="bottom"
-        >
-          <Button
-            variant="glass"
-            icon={
-              theme === 'light' ? (
-                <MoonIcon size={16} />
-              ) : (
-                <SunnyIcon size={16} />
-              )
-            }
-            aria-label={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
-            onClick={onToggleTheme}
-          />
-        </Tooltip>
-      </div>
+      {!isMobile && (
+        <div className="flex items-center gap-2 flex-shrink-0">
+          <Tooltip
+            content={theme === 'light' ? '切换到深色模式' : '切换到浅色模式'}
+            placement="bottom"
+          >
+            <Button
+              variant="glass"
+              icon={
+                theme === 'light' ? (
+                  <MoonIcon size={16} />
+                ) : (
+                  <SunnyIcon size={16} />
+                )
+              }
+              aria-label={
+                theme === 'light' ? '切换到深色模式' : '切换到浅色模式'
+              }
+              onClick={onToggleTheme}
+            />
+          </Tooltip>
+        </div>
+      )}
     </Glass>
   );
 }

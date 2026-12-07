@@ -1,12 +1,13 @@
 import { useState, useEffect } from 'react';
 import type { CSSProperties } from 'react';
-import { Modal, Button, Input } from 'glisse';
+import { Modal, Button, Input, Sheet } from 'glisse';
 import { ExternalLink, Eye, EyeOff } from 'lucide-react';
 import { Select } from './ui/Select';
 import { toast } from './ui/Toast';
 import { MODEL_PROVIDERS, DEFAULT_BASE_URL } from '../constants/model';
 import { API_PATHS } from '../constants/api';
 import { CustomModel } from '../types';
+import { useIsMobile } from '../hooks/useIsMobile';
 
 export interface ModelFormValues {
   provider: string;
@@ -161,33 +162,16 @@ export function AddModelDialog({
     }
   };
 
-  return (
-    <Modal
-      open={open}
-      dismissible={false}
-      onOpenChange={(next) => {
-        if (!next) onClose();
-      }}
-      title={editing ? '编辑自定义模型' : '添加模型'}
-      closeButton
-      size="md"
-      footer={
-        <>
-          <Button variant="glass" onClick={onClose}>
-            取消
-          </Button>
-          <Button variant="filled" onClick={handleSave} loading={saving}>
-            保存
-          </Button>
-        </>
-      }
-    >
-      <div className="p-5 space-y-4">
+  const isMobile = useIsMobile();
+
+  // 表单主体（桌面 Modal 与移动端 Sheet 共用）
+  const formBody = (
+    <>
         {/* 供应商 */}
         <div>
-          <div className="flex items-center justify-between mb-1.5">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
             <label
-              className="text-[13px] font-medium"
+              className="text-[13px] font-medium min-w-0"
               style={FIELD_LABEL_STYLE}
             >
               供应商（仅支持 OpenAI 兼容协议 API）
@@ -196,7 +180,7 @@ export function AddModelDialog({
               href="https://platform.openai.com/docs/api-reference"
               target="_blank"
               rel="noreferrer noopener"
-              className="flex items-center gap-1 text-xs hover:underline"
+              className="flex items-center gap-1 text-xs hover:underline flex-shrink-0 whitespace-nowrap"
               style={{ color: 'var(--app-accent)' }}
             >
               查看文档
@@ -265,6 +249,7 @@ export function AddModelDialog({
             />
             <Button
               variant="glass"
+              className="flex-shrink-0"
               onClick={handleTestConnection}
               loading={testing}
             >
@@ -324,7 +309,58 @@ export function AddModelDialog({
             placeholder="可选的模型描述"
           />
         </div>
-      </div>
+    </>
+  );
+
+  // 移动端：底部抽屉（Sheet）承载；桌面端仍为居中 Modal
+  if (isMobile) {
+    return (
+      <Sheet
+        open={open}
+        onOpenChange={(next) => {
+          if (!next) onClose();
+        }}
+        title={editing ? '编辑自定义模型' : '添加模型'}
+        handle
+        closeButton
+        dismissible={false}
+        aria-label={editing ? '编辑自定义模型' : '添加模型'}
+      >
+        <div className="space-y-4 pb-4">{formBody}</div>
+        <div className="flex justify-end gap-2 pb-2">
+          <Button variant="glass" onClick={onClose}>
+            取消
+          </Button>
+          <Button variant="filled" onClick={handleSave} loading={saving}>
+            保存
+          </Button>
+        </div>
+      </Sheet>
+    );
+  }
+
+  return (
+    <Modal
+      open={open}
+      dismissible={false}
+      onOpenChange={(next) => {
+        if (!next) onClose();
+      }}
+      title={editing ? '编辑自定义模型' : '添加模型'}
+      closeButton
+      size="md"
+      footer={
+        <>
+          <Button variant="glass" onClick={onClose}>
+            取消
+          </Button>
+          <Button variant="filled" onClick={handleSave} loading={saving}>
+            保存
+          </Button>
+        </>
+      }
+    >
+      <div className="p-5 space-y-4">{formBody}</div>
     </Modal>
   );
 }

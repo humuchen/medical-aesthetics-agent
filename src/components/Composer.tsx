@@ -62,6 +62,9 @@ interface ComposerProps {
   /** 打开「添加模型」弹框 */
   onOpenAddModel: () => void;
 
+  /** 输入区任一弹层（+菜单 / 权限面板 / 模型下拉）展开状态变化回调 */
+  onPopupOpenChange?: (open: boolean) => void;
+
   placeholder?: string;
 
   /** 欢迎页样式（悬浮卡片） */
@@ -176,6 +179,7 @@ export function Composer({
   permissionMode,
   onPermissionModeChange,
   onOpenAddModel,
+  onPopupOpenChange,
   placeholder = '输入消息...',
   variant = 'docked',
   autoFocus
@@ -187,6 +191,14 @@ export function Composer({
   // 「+」功能菜单展开状态
   const [plusOpen, setPlusOpen] = useState(false);
   const plusRef = useRef<HTMLDivElement>(null);
+
+  // 模型选择下拉展开状态（用于聚合上报）
+  const [pickerOpen, setPickerOpen] = useState(false);
+
+  // 任一弹层展开时通知外部，避免悬浮按钮等元素被弹层遮挡/重叠
+  useEffect(() => {
+    onPopupOpenChange?.(plusOpen || permOpen || pickerOpen);
+  }, [plusOpen, permOpen, pickerOpen, onPopupOpenChange]);
 
   // 「+」菜单当前悬停展开的二级子菜单（记录触发行位置用于视口内定位）
   const [activeSub, setActiveSub] = useState<{
@@ -493,7 +505,7 @@ export function Composer({
             <div className="relative" ref={permRef}>
               <Button
                 variant="glass"
-                className="glisse-text-button"
+                className="glisse-text-button flex-shrink-0"
                 size="sm"
                 icon={
                   <ShieldCheck
@@ -505,7 +517,7 @@ export function Composer({
                 aria-label="权限模式"
                 style={{ gap: 5 }}
               >
-                <span>{currentModeConfig.label}</span>
+                <span className="perm-mode-label">{currentModeConfig.label}</span>
                 <ChevronUp
                   size={12}
                   className="transition-transform duration-150"
@@ -579,12 +591,13 @@ export function Composer({
           </div>
 
           {/* 右侧：语音 / 模型选择 / 发送 */}
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 min-w-0">
             <ModelPicker
               models={models}
               selectedModel={selectedModel}
               onModelChange={onModelChange}
               onOpenAddModel={onOpenAddModel}
+              onOpenChange={setPickerOpen}
               disabled={models.length === 0}
             />
 
