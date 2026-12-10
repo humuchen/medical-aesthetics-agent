@@ -1,6 +1,8 @@
 import { createClient } from '@libsql/client';
 import express from 'express';
 import type { Request } from 'express';
+import { existsSync } from 'node:fs';
+import path from 'node:path';
 import {
   query,
   unstable_v2_createSession,
@@ -950,8 +952,11 @@ const PORT = process.env.PORT || 3000;
 // Middleware
 app.use(express.json());
 
-// 数据库初始化中间件
+// 数据库初始化中间件（仅作用于 API 路由；静态资源无需数据库）
 app.use(async (req, res, next) => {
+  if (!req.path.startsWith('/api/')) {
+    return next();
+  }
   // 跳过健康检查等不需要数据库的路由
   if (
     req.path === '/api/health' ||
@@ -2520,6 +2525,19 @@ app.post('/api/chat', async (req, res) => {
     res.end();
   }
 });
+
+// ============= 前端静态资源托管（单二进制部署） =============
+// 部署时将 Vite 构建产物 dist/ 与二进制放在同级目录，由本服务直接托管；
+// 开发模式（vite dev）与 Vercel 部署下 dist 不存在，此段自动跳过。
+const DIST_DIR = path.resolve(process.cwd(), 'dist');
+if (existsSync(path.join(DIST_DIR, 'index.html'))) {
+  app.use(express.static(DIST_DIR));
+  // SPA 回退：非 /api 路由一律返回 index.html（与 Vercel rewrite 行为一致）
+  app.get('*', (req, res, next) => {
+    if (req.path.startsWith('/api/')) return next();
+    res.sendFile(path.join(DIST_DIR, 'index.html'));
+  });
+}
 
 // 启动服务器（仅在本地直接运行时）
 if (!process.env.VERCEL) {

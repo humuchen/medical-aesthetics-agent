@@ -8,6 +8,8 @@
     "dev:server": "tsx watch server/main.ts",
     "dev:client": "vite",
     "build": "tsc -b && vite build",
+    "compile": "node scripts/build-binary.mjs",
+    "compile:linux": "node scripts/build-binary.mjs --target bun-linux-x64",
     "preview": "vite preview",
     "server": "tsx server/main.ts"
   },

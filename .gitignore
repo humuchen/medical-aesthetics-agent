@@ -34,6 +34,10 @@ yarn-error.log*
 # vercel
 .vercel
 
+# bun 编译产物（npm run compile）
+/release
+/.build-tmp
+
 # typescript
 *.tsbuildinfo
 next-env.d.ts
