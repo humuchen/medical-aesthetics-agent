@@ -20,3 +20,10 @@
 | campaigns.csv | spend / leads / arrivals / deals / revenue | spend 含投放与活动激励成本；revenue 为活动归属实收；明细归因用「活动周期 ∩ 渠道来源」近似 |
 
 > 这只是最小可用示例。真实接入时，Agent 会提示你还缺哪些字段（如到店率所需的预约数、复购所需的二次消费标记等）。
+
+
+## 门店维度（2026-12-28 起）
+
+- `members.csv` / `orders.csv` 末列为 `store_id`（对应 knowledge/org/org-config.json 的 stores）；门店归属以会员档案为准。
+- `channels.csv` / `campaigns.csv` 为**机构级投放数据**，不拆门店；分店渠道分析需按门店单独登记投放后再接入。
+- `data/inbox/` 为数据接入暂存目录（设置 → 报告与自动化 → 从 data/inbox 导入）；`data/backup/` 为覆盖备份与数据库快照目录。

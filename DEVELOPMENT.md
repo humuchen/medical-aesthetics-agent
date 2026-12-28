@@ -1463,3 +1463,25 @@ app.get('/api/models', async (req, res) => {
 ## License
 
 MIT
+
+
+---
+
+## 场景 10: 接入 MCP 数据工具（阶段 3）
+
+项目内置了一个 stdio MCP 服务器 `mcp/data-tools-server.mjs`（无第三方依赖），在 `server/main.ts` 的 `buildMcpServers()` 中已自动接线：本地运行且文件存在时，Agent 的 `query()` 调用会带上 `mcpServers` 配置，Agent 可直接调用 `data_summary` / `query_members` / `query_orders` / `query_channels` / `query_campaigns` 五个工具做结构化查询（替代逐个阅读 CSV 原文，省 token 且口径可控）。
+
+**验证方式**：登录 CodeBuddy 后提问「用 data_summary 看一下现在有哪些数据」，观察工具调用列表是否出现 `mcp__medical-data-tools__*`；也可直接用 JSON-RPC 行协议单测：
+
+```bash
+printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2024-11-05"}}' '{"jsonrpc":"2.0","id":2,"method":"tools/list"}' | node mcp/data-tools-server.mjs
+```
+
+**扩展真实连接器（美团/企微等）**：在 `buildMcpServers()` 返回对象中追加一项即可，支持三种形态：
+
+```typescript
+'meituan-connector': { type: 'stdio', command: 'node', args: ['mcp/meituan-server.mjs'], env: { MEITUAN_APP_ID: '...' } },
+'wecom-connector': { type: 'sse', url: 'https://your-mcp-gateway/wecom' }
+```
+
+约定：连接器的工具命名用「资源_动作」（如 `orders_query`），凭证走环境变量（`.env`，不入库）；Vercel Serverless 下 stdio 形态不可用（`buildMcpServers` 已自动关闭），改用 SSE/HTTP 形态接入远端网关。

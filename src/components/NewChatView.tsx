@@ -30,6 +30,11 @@ const CAPABILITY_CHIPS: { label: string; title: string; prompt: string }[] = [
     prompt: '结合 data/campaigns.csv 的活动登记，复盘最近一期活动的 ROI 与增量效果，给出下期优化建议'
   },
   {
+    label: '门店对比',
+    title: '各门店经营对比与爬坡诊断',
+    prompt: '对比各门店的营收、客单价与复购率，识别新店爬坡阶段与老店增长空间'
+  },
+  {
     label: '转化漏斗',
     title: '从曝光到复购的转化漏斗诊断',
     prompt: '梳理从曝光到复购的转化漏斗，定位流失最严重的环节并给优化建议'
@@ -129,7 +134,7 @@ export function NewChatView({
         {inputValue.trim() === '' && (
           <div className="mt-8">
             <div className="flex flex-col items-start gap-2.5 max-w-xl">
-              {CAPABILITY_CHIPS.slice(0, 6).map((chip) => (
+              {CAPABILITY_CHIPS.slice(0, 7).map((chip) => (
                 <button
                   key={chip.label}
                   className="example-pill"

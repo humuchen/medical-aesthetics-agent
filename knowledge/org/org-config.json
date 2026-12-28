@@ -7,7 +7,8 @@
     "region": "青岛",
     "region_note": "区域基准见 benchmark/qingdao-market.md（占位，低置信度）；示例数据城市字段为上海/杭州，接入真实数据后以机构所在城市为准",
     "stores": [
-      { "id": "store-001", "name": "总店", "is_default": true, "note": "单店起步；连锁化时在此追加门店并给 orders/members 增加 store_id 维度" }
+      { "id": "store-001", "name": "总店（上海旗舰）", "city": "上海", "opened": "2023-06", "is_flagship": true },
+      { "id": "store-002", "name": "高新店", "city": "杭州", "opened": "2025-03", "is_new": true, "note": "新店爬坡期；多店对比用同店增长 vs 新店爬坡口径，勿直接对标" }
     ],
     "consultants": [
       { "id": "咨询师A", "focus": "整形手术为主，兼皮肤管理", "note": "示例数据中的归属咨询师，业绩对比用 orders.consultant" },

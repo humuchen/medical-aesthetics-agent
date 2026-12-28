@@ -9,8 +9,10 @@ import {
   readdirSync,
   renameSync,
   statSync,
-  writeFileSync
+  writeFileSync,
+  unlinkSync
 } from 'node:fs';
+import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
 import path from 'node:path';
 import {
   query,
@@ -638,7 +640,10 @@ export async function getAllCustomModels(
     sql: 'SELECT * FROM custom_models WHERE user_id = ? ORDER BY created_at DESC',
     args: [userId]
   });
-  return result.rows as unknown as DbCustomModel[];
+  return (result.rows as unknown as DbCustomModel[]).map((m) => ({
+    ...m,
+    api_key: decryptSecret(m.api_key)
+  }));
 }
 
 // 获取单个自定义模型（校验归属）
@@ -650,7 +655,8 @@ export async function getCustomModel(
     sql: 'SELECT * FROM custom_models WHERE id = ? AND user_id = ?',
     args: [id, userId]
   });
-  return result.rows[0] as unknown as DbCustomModel | undefined;
+  const row = result.rows[0] as unknown as DbCustomModel | undefined;
+  return row ? { ...row, api_key: decryptSecret(row.api_key) } : undefined;
 }
 
 // 创建自定义模型
@@ -668,7 +674,7 @@ export async function createCustomModel(
       model.description,
       model.provider,
       model.base_url,
-      model.api_key,
+      encryptSecret(model.api_key),
       model.created_at,
       model.updated_at
     ]
@@ -712,7 +718,7 @@ export async function updateCustomModel(
   }
   if (updates.api_key !== undefined) {
     fields.push('api_key = ?');
-    values.push(updates.api_key);
+    values.push(encryptSecret(updates.api_key));
   }
 
   if (fields.length === 0) return false;
@@ -2348,6 +2354,7 @@ app.post('/api/chat', async (req, res) => {
         systemPrompt: systemPrompt || defaultSystemPrompt,
         permissionMode: permissionMode || 'default',
         canUseTool,
+        mcpServers: buildMcpServers(),
         ...(sdkSessionId ? { resume: sdkSessionId } : {}) // 使用 resume 恢复对话
       }
     });
@@ -2710,7 +2717,8 @@ async function generateReport(
         environment: resolveAuthEnv(),
         maxTurns: 15,
         systemPrompt: REPORT_BASE_SYSTEM_PROMPT,
-        permissionMode: 'bypassPermissions'
+        permissionMode: 'bypassPermissions',
+        mcpServers: buildMcpServers()
       }
     });
 
@@ -3024,6 +3032,137 @@ app.post('/api/data/ingest', async (_req, res) => {
 });
 
 
+// ============= 阶段 3：安全加固（api_key 加密 / 数据库备份）+ MCP 数据工具 =============
+
+/** 加密值前缀（AES-256-GCM，格式 enc:v1:<iv>:<tag>:<cipher>） */
+const ENC_PREFIX = 'enc:v1:';
+/** 本地密钥文件（已 gitignore；优先使用环境变量 MA_SECRET_KEY） */
+const KEYS_FILE = path.resolve(process.cwd(), 'data', '.keys.json');
+
+let masterKeyCache: Buffer | null = null;
+
+/** 主密钥：优先 MA_SECRET_KEY 环境变量，否则用 data/.keys.json 中的随机密钥 */
+function getMasterKey(): Buffer {
+  if (masterKeyCache) return masterKeyCache;
+  const envKey = process.env.MA_SECRET_KEY;
+  if (envKey) {
+    masterKeyCache = createHash('sha256').update(envKey).digest();
+    return masterKeyCache;
+  }
+  let raw: { apiKeySecret?: string } = {};
+  if (existsSync(KEYS_FILE)) {
+    try {
+      raw = JSON.parse(readFileSync(KEYS_FILE, 'utf8'));
+    } catch {
+      raw = {};
+    }
+  }
+  if (!raw.apiKeySecret) {
+    raw.apiKeySecret = randomBytes(32).toString('hex');
+    mkdirSync(path.dirname(KEYS_FILE), { recursive: true });
+    writeFileSync(KEYS_FILE, JSON.stringify(raw), 'utf8');
+  }
+  masterKeyCache = createHash('sha256').update(raw.apiKeySecret).digest();
+  return masterKeyCache;
+}
+
+/** 加密（明文入 → enc:v1 密文出；已加密值原样返回） */
+function encryptSecret(plain: string): string {
+  if (!plain || plain.startsWith(ENC_PREFIX)) return plain;
+  const iv = randomBytes(12);
+  const cipher = createCipheriv('aes-256-gcm', getMasterKey(), iv);
+  const enc = Buffer.concat([cipher.update(plain, 'utf8'), cipher.final()]);
+  return `${ENC_PREFIX}${iv.toString('base64')}:${cipher
+    .getAuthTag()
+    .toString('base64')}:${enc.toString('base64')}`;
+}
+
+/** 解密（兼容明文旧数据；密钥不匹配时返回空串，提示重新配置） */
+function decryptSecret(value: string): string {
+  if (!value || !value.startsWith(ENC_PREFIX)) return value;
+  try {
+    const [, , ivB64, tagB64, dataB64] = value.split(':');
+    const decipher = createDecipheriv(
+      'aes-256-gcm',
+      getMasterKey(),
+      Buffer.from(ivB64, 'base64')
+    );
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64'));
+    return Buffer.concat([
+      decipher.update(Buffer.from(dataB64, 'base64')),
+      decipher.final()
+    ]).toString('utf8');
+  } catch {
+    return '';
+  }
+}
+
+/** 旧明文 api_key 迁移为加密存储（启动时执行一次，幂等） */
+async function migrateCustomModelKeys(): Promise<void> {
+  const result = await db.execute('SELECT id, api_key FROM custom_models');
+  for (const row of result.rows as unknown as Array<{
+    id: string;
+    api_key: string;
+  }>) {
+    if (row.api_key && !row.api_key.startsWith(ENC_PREFIX)) {
+      await db.execute({
+        sql: 'UPDATE custom_models SET api_key = ? WHERE id = ?',
+        args: [encryptSecret(row.api_key), row.id]
+      });
+      console.log(`[Maintenance] 自定义模型 ${row.id} 的 api_key 已加密存储`);
+    }
+  }
+}
+
+/** 数据库每日备份（VACUUM INTO 快照，保留最近 7 份） */
+const DB_BACKUP_DIR = path.resolve(process.cwd(), 'data', 'backup', 'db');
+const KEY_DB_BACKUP_LAST = 'db_backup_last_run';
+
+async function runDailyDbBackup(): Promise<void> {
+  const last = await getReportSetting(KEY_DB_BACKUP_LAST);
+  if (last === dayKey()) return;
+  await upsertUserSetting(FALLBACK_USER_ID, KEY_DB_BACKUP_LAST, dayKey());
+  mkdirSync(DB_BACKUP_DIR, { recursive: true });
+  const target = path.join(DB_BACKUP_DIR, `chat-${dayKey()}.db`);
+  const literal = target.replace(/'/g, "''");
+  await db.execute(`VACUUM INTO '${literal}'`);
+  const files = readdirSync(DB_BACKUP_DIR)
+    .filter((f) => f.startsWith('chat-') && f.endsWith('.db'))
+    .sort();
+  while (files.length > 7) {
+    const oldest = files.shift();
+    if (oldest) {
+      unlinkSync(path.join(DB_BACKUP_DIR, oldest));
+    }
+  }
+  console.log(`[Maintenance] 数据库每日备份完成: ${target}`);
+}
+
+/** 启动维护：api_key 加密迁移 + 当日数据库备份（幂等，调度器后续每日再触发） */
+async function runStartupMaintenance(): Promise<void> {
+  try {
+    await ensureDatabaseInitialized();
+    await migrateCustomModelKeys();
+    await runDailyDbBackup();
+  } catch (error: any) {
+    console.error('[Maintenance] Error:', error?.message);
+  }
+}
+
+/** MCP 数据工具服务器（stdio）：为 Agent 提供结构化查询工具；Vercel Serverless 下不启用 */
+function buildMcpServers(): Record<string, { command: string; args: string[] }> | undefined {
+  if (process.env.VERCEL) return undefined;
+  const serverPath = path.resolve(process.cwd(), 'mcp', 'data-tools-server.mjs');
+  if (!existsSync(serverPath)) return undefined;
+  return {
+    'medical-data-tools': {
+      command: process.execPath,
+      args: [serverPath]
+    }
+  };
+}
+
+
 // ============= 前端静态资源托管（单二进制部署） =============
 // 部署时将 Vite 构建产物 dist/ 与二进制放在同级目录，由本服务直接托管；
 // 开发模式（vite dev）与 Vercel 部署下 dist 不存在，此段自动跳过。
@@ -3053,6 +3192,8 @@ if (!process.env.VERCEL) {
   });
   // 阶段 2：定时报告调度器（仅本地常驻进程启用；Vercel Serverless 不启动）
   startReportScheduler();
+  // 阶段 3：启动维护（api_key 加密迁移 + 当日数据库备份，幂等）
+  void runStartupMaintenance();
 }
 
 export default app;
