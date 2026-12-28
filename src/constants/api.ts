@@ -45,7 +45,16 @@ export const API_PATHS = {
   dbStats: '/api/db-stats',
 
   /** 清空数据库 */
-  dbClear: '/api/db/clear'
+  dbClear: '/api/db/clear',
+
+  /** 报告列表 / 内容下载 */
+  reports: '/api/reports',
+
+  /** 手动生成报告 */
+  reportsGenerate: '/api/reports/generate',
+
+  /** 数据接入（data/inbox 导入） */
+  dataIngest: '/api/data/ingest'
 } as const;
 
 /**

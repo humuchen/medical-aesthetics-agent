@@ -7,7 +7,8 @@ import {
   Bot,
   Boxes,
   Headset,
-  Database
+  Database,
+  FileClock
 } from 'lucide-react';
 import {
   Button,
@@ -36,6 +37,7 @@ import { AgentsTab } from './AgentsTab';
 import { ModelsTab } from './ModelsTab';
 import { AssistantTab } from './AssistantTab';
 import { DatabaseTab } from './DatabaseTab';
+import { ReportsTab } from './ReportsTab';
 import { Theme, CustomAgent, CustomModel } from '../../types';
 import { ModelFormValues } from '../AddModelDialog';
 import { useIsMobile } from '../../hooks/useIsMobile';
@@ -90,7 +92,8 @@ const MENU_GROUPS: {
       { key: 'personalize', label: '个性化', icon: Palette },
       { key: 'agents', label: '智能体', icon: Bot },
       { key: 'models', label: '模型', icon: Boxes },
-      { key: 'assistant', label: '助理', icon: Headset }
+      { key: 'assistant', label: '助理', icon: Headset },
+      { key: 'reports', label: '报告与自动化', icon: FileClock }
     ]
   },
   {
@@ -106,6 +109,7 @@ const TAB_TITLES: Record<SettingsTabKey, string> = {
   agents: '智能体',
   models: '模型',
   assistant: '助理',
+  reports: '报告与自动化',
   database: '数据库管理'
 };
 
@@ -236,6 +240,7 @@ export function SettingsDialog({
       )}
       {activeTab === 'assistant' && <AssistantTab agents={agents} />}
       {activeTab === 'database' && <DatabaseTab />}
+      {activeTab === 'reports' && <ReportsTab />}
     </div>
   );
 

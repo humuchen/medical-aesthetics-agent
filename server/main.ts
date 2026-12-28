@@ -1,7 +1,16 @@
 import { createClient } from '@libsql/client';
 import express from 'express';
 import type { Request } from 'express';
-import { existsSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
 import path from 'node:path';
 import {
   query,
@@ -1173,7 +1182,10 @@ const ALLOWED_SETTING_KEYS = new Set([
   'fontSize',
   'defaultModel',
   'defaultAgentId',
-  'defaultCwd'
+  'defaultCwd',
+  'report_schedule_daily',
+  'report_schedule_weekly',
+  'report_webhook_url'
 ]);
 
 // 缓存可用模型列表
@@ -2526,6 +2538,492 @@ app.post('/api/chat', async (req, res) => {
   }
 });
 
+// ============= 阶段 2：报告导出 / 定时报告 / 数据接入 =============
+
+/** 报告输出目录（reports/） */
+const REPORTS_DIR = path.resolve(process.cwd(), 'reports');
+/** 数据接入监视目录（data/inbox/） */
+const DATA_INBOX_DIR = path.resolve(process.cwd(), 'data', 'inbox');
+/** 数据备份目录（导入覆盖前自动备份） */
+const DATA_BACKUP_DIR = path.resolve(process.cwd(), 'data', 'backup');
+
+/** 报告调度设置键（存于 user_settings，统一归属降级本地账户） */
+const REPORT_KEY_SCHEDULE_DAILY = 'report_schedule_daily'; // "HH:MM"，空=关闭
+const REPORT_KEY_SCHEDULE_WEEKLY = 'report_schedule_weekly'; // "周X HH:MM"，空=关闭
+const REPORT_KEY_WEBHOOK = 'report_webhook_url'; // 企业微信群机器人 webhook，空=仅落盘不推送
+const REPORT_KEY_LAST_DAILY = 'report_last_run_daily'; // YYYY-MM-DD（防重复触发）
+const REPORT_KEY_LAST_WEEKLY = 'report_last_run_weekly'; // YYYY-MM-DD（防重复触发）
+
+const REPORT_WEEKDAYS: Record<string, number> = {
+  周日: 0,
+  周一: 1,
+  周二: 2,
+  周三: 3,
+  周四: 4,
+  周五: 5,
+  周六: 6
+};
+
+/** 报告生成基座提示词（独立于聊天兜底提示词，专为定时任务精简） */
+const REPORT_BASE_SYSTEM_PROMPT =
+  '你是「医美数据决策助手」，深耕医疗美容行业的运营数据分析专家。基于工作目录 data/ 的业务数据与 knowledge/ 的领域知识，输出结构化、口径清晰、可直接执行的经营分析报告。不编造数据，结论注明来源与口径；医美表述需合规。';
+
+/** 读取报告调度设置（全局 KV，归属降级本地账户） */
+async function getReportSetting(key: string): Promise<string | null> {
+  const rows = await getSettingsByUser(FALLBACK_USER_ID);
+  const row = rows.find((r) => r.setting_key === key);
+  return row?.setting_value ?? null;
+}
+
+function pad2(n: number): string {
+  return String(n).padStart(2, '0');
+}
+
+function dayKey(d = new Date()): string {
+  return `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+}
+
+/** 解析日报时间 "HH:MM"；非法或空返回 null（视为关闭） */
+function parseDailySchedule(
+  raw: string | null
+): { hour: number; minute: number } | null {
+  if (!raw) return null;
+  const m = /^(\d{1,2}):(\d{2})$/.exec(raw.trim());
+  if (!m) return null;
+  const hour = Number(m[1]);
+  const minute = Number(m[2]);
+  if (hour > 23 || minute > 59) return null;
+  return { hour, minute };
+}
+
+/** 解析周报时间 "周X HH:MM"；非法或空返回 null（视为关闭） */
+function parseWeeklySchedule(
+  raw: string | null
+): { weekday: number; hour: number; minute: number } | null {
+  if (!raw) return null;
+  const m = /^(周[一二三四五六日])\s*(\d{1,2}):(\d{2})$/.exec(raw.trim());
+  if (!m) return null;
+  const hour = Number(m[2]);
+  const minute = Number(m[3]);
+  if (hour > 23 || minute > 59) return null;
+  return { weekday: REPORT_WEEKDAYS[m[1]], hour, minute };
+}
+
+/** 组装报告生成提示词 */
+function buildReportPrompt(type: 'daily' | 'weekly'): string {
+  const label = type === 'daily' ? '经营日报' : '经营周报';
+  const window =
+    type === 'daily'
+      ? '统计窗口：最近 7 天（含今天），并与上一个 7 天环比'
+      : '统计窗口：最近 4 周（含本周），并与上一周期环比，按周拆分趋势';
+  return `${REPORT_BASE_SYSTEM_PROMPT}
+
+# 任务：生成医美机构${label}
+${window}。
+数据源：data/ 目录（members.csv / orders.csv / channels.csv / campaigns.csv）。
+口径参考：knowledge/metrics/metric-dictionary.md、knowledge/org/org-config.json（沉睡阈值 180 天、实收口径）。
+要求：
+1. 输出一份完整、可直接发送给店长的 Markdown 报告：核心指标快照（表：指标/本期/环比/解读）、关键洞察（3-5 条）、风险提示、行动建议（按优先级）。
+2. 数据不足的指标明确标注“数据缺口”，不要估算。
+3. 只输出报告正文本身，不要额外解释或寒暄。`;
+}
+
+/** 推送报告到企业微信群机器人（markdown 消息，约 4000 字节截断） */
+async function pushReportToWebhook(
+  webhookUrl: string,
+  title: string,
+  content: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    let md = `## ${title}\n\n${content}`;
+    const byteLen = (s: string) => new TextEncoder().encode(s).length;
+    if (byteLen(md) > 4000) {
+      md =
+        md.slice(0, 3800) +
+        '\n\n> （内容过长已截断，完整报告见服务端 reports/ 目录）';
+    }
+    const res = await fetch(webhookUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ msgtype: 'markdown', markdown: { content: md } })
+    });
+    if (!res.ok) {
+      return { ok: false, error: `webhook 响应 ${res.status}` };
+    }
+    return { ok: true };
+  } catch (error: any) {
+    console.error('[Report] Webhook push failed:', error?.message);
+    return { ok: false, error: error?.message || '推送失败' };
+  }
+}
+
+/** 报告生成前的登录预检：env 凭证或 CLI 登录二选一；未就绪时快速失败，避免 query() 挂起 */
+async function ensureReportAuthReady(): Promise<void> {
+  if (process.env.CODEBUDDY_API_KEY || process.env.CODEBUDDY_AUTH_TOKEN) {
+    return; // 环境凭证已配置，直接放行
+  }
+  let needsLogin = false;
+  const authEnv = resolveAuthEnv();
+  const result = await Promise.race([
+    unstable_v2_authenticate({
+      environment: authEnv,
+      methodId: resolveAuthMethodId(authEnv),
+      onAuthUrl: async () => {
+        needsLogin = true;
+      }
+    }),
+    new Promise<null>((resolve) => setTimeout(() => resolve(null), 8000))
+  ]);
+  if (needsLogin || !result) {
+    throw new Error(
+      '未登录 CodeBuddy 且未配置 API Key，无法生成报告；请在设置中完成登录后重试'
+    );
+  }
+}
+
+/** 生成报告：调用 Agent 收集全文 → 落盘 reports/ → 可选 webhook 推送 */
+let reportGenerating = false;
+
+async function generateReport(
+  type: 'daily' | 'weekly'
+): Promise<{
+  file: string;
+  content: string;
+  pushed: boolean;
+  pushError?: string;
+  truncated: boolean;
+}> {
+  if (reportGenerating) {
+    throw new Error('已有报告任务在执行中，请稍后再试');
+  }
+  reportGenerating = true;
+  try {
+    await ensureReportAuthReady();
+    const label = type === 'daily' ? '日报' : '周报';
+    let fullResponse = '';
+    let timedOut = false;
+
+    const stream = query({
+      prompt: buildReportPrompt(type),
+      options: {
+        cwd: process.cwd(),
+        environment: resolveAuthEnv(),
+        maxTurns: 15,
+        systemPrompt: REPORT_BASE_SYSTEM_PROMPT,
+        permissionMode: 'bypassPermissions'
+      }
+    });
+
+    const collected = (async () => {
+      for await (const _msg of stream) {
+        const msg = _msg as any;
+        if (msg.type === 'assistant') {
+          const content = msg.message?.content;
+          if (typeof content === 'string') {
+            if (!timedOut) fullResponse += content;
+          } else if (Array.isArray(content)) {
+            for (const block of content) {
+              if (block.type === 'text' && !timedOut) {
+                fullResponse += block.text;
+              }
+            }
+          }
+        }
+      }
+    })();
+
+    // 兕底超时（8 分钟）：超时后用已收集内容落盘，避免定时任务悬挂
+    timedOut = await Promise.race([
+      collected.then(() => false),
+      new Promise<boolean>((resolve) =>
+        setTimeout(() => resolve(true), 8 * 60 * 1000)
+      )
+    ]);
+    await collected.catch(() => undefined);
+
+    if (!fullResponse.trim()) {
+      throw new Error('Agent 未返回报告内容（可能未登录或模型不可用）');
+    }
+
+    const header = `> 自动生成于 ${new Date().toLocaleString(
+      'zh-CN'
+    )}${timedOut ? '（超时截断，内容可能不完整）' : ''}\n\n`;
+    const content = header + fullResponse.trim() + '\n';
+    mkdirSync(REPORTS_DIR, { recursive: true });
+    const file = `${label}-${dayKey()}.md`;
+    const filePath = path.join(REPORTS_DIR, file);
+    writeFileSync(filePath, content, 'utf8');
+    console.log(`[Report] 已生成 ${file}（${content.length} 字符）`);
+
+    // 推送（未配置 webhook 时仅落盘，不外发）
+    const webhookUrl = (await getReportSetting(REPORT_KEY_WEBHOOK))?.trim();
+    if (!webhookUrl) {
+      return { file, content, pushed: false, truncated: timedOut };
+    }
+    const push = await pushReportToWebhook(
+      webhookUrl,
+      label,
+      fullResponse.trim()
+    );
+    return {
+      file,
+      content,
+      pushed: push.ok,
+      pushError: push.error,
+      truncated: timedOut
+    };
+  } finally {
+    reportGenerating = false;
+  }
+}
+
+/** 定时调度器：每分钟检查日报/周报时间，触发后写 last-run 防重 */
+let reportSchedulerTimer: ReturnType<typeof setInterval> | null = null;
+let reportSchedulerBusy = false;
+
+async function runScheduledReportsOnce(): Promise<void> {
+  if (reportSchedulerBusy) return;
+  reportSchedulerBusy = true;
+  try {
+    const now = new Date();
+    const minuteWindow = now.getMinutes();
+
+    const daily = parseDailySchedule(
+      await getReportSetting(REPORT_KEY_SCHEDULE_DAILY)
+    );
+    if (
+      daily &&
+      now.getHours() === daily.hour &&
+      minuteWindow >= daily.minute &&
+      minuteWindow < daily.minute + 2
+    ) {
+      const last = await getReportSetting(REPORT_KEY_LAST_DAILY);
+      if (last !== dayKey(now)) {
+        await upsertUserSetting(
+          FALLBACK_USER_ID,
+          REPORT_KEY_LAST_DAILY,
+          dayKey(now)
+        );
+        console.log('[Report Scheduler] 触发日报生成');
+        const r = await generateReport('daily');
+        console.log(`[Report Scheduler] 日报完成: ${r.file} pushed=${r.pushed}`);
+      }
+    }
+
+    const weekly = parseWeeklySchedule(
+      await getReportSetting(REPORT_KEY_SCHEDULE_WEEKLY)
+    );
+    if (
+      weekly &&
+      now.getDay() === weekly.weekday &&
+      now.getHours() === weekly.hour &&
+      minuteWindow >= weekly.minute &&
+      minuteWindow < weekly.minute + 2
+    ) {
+      const lastRaw = await getReportSetting(REPORT_KEY_LAST_WEEKLY);
+      const lastDate = lastRaw ? new Date(lastRaw) : null;
+      const farEnough =
+        !lastDate ||
+        now.getTime() - lastDate.getTime() >= 6 * 24 * 3600 * 1000;
+      if (farEnough) {
+        await upsertUserSetting(
+          FALLBACK_USER_ID,
+          REPORT_KEY_LAST_WEEKLY,
+          dayKey(now)
+        );
+        console.log('[Report Scheduler] 触发周报生成');
+        const r = await generateReport('weekly');
+        console.log(`[Report Scheduler] 周报完成: ${r.file} pushed=${r.pushed}`);
+      }
+    }
+  } catch (error: any) {
+    console.error('[Report Scheduler] Error:', error?.message);
+  } finally {
+    reportSchedulerBusy = false;
+  }
+}
+
+function startReportScheduler(): void {
+  if (reportSchedulerTimer) return;
+  reportSchedulerTimer = setInterval(() => {
+    void runScheduledReportsOnce();
+  }, 60 * 1000);
+  console.log('[Report Scheduler] 定时报告调度器已启动（每分钟检查）');
+}
+
+/** 数据接入必需字段（按 data/README.md 口径） */
+const INGEST_REQUIRED_COLUMNS: Record<string, string[]> = {
+  members: ['member_id', 'last_visit_date', 'total_spend'],
+  orders: ['order_id', 'member_id', 'order_date', 'amount'],
+  channels: ['channel', 'period', 'spend', 'leads'],
+  campaigns: ['campaign_id', 'channel', 'start_date', 'spend']
+};
+
+interface IngestResultItem {
+  file: string;
+  target?: string;
+  message: string;
+}
+
+/** 校验 data/inbox/*.csv 并移动到 data/（覆盖前自动备份到 data/backup/） */
+function ingestInbox(): { moved: IngestResultItem[]; errors: IngestResultItem[] } {
+  const moved: IngestResultItem[] = [];
+  const errors: IngestResultItem[] = [];
+  if (!existsSync(DATA_INBOX_DIR)) {
+    return {
+      moved,
+      errors: [
+        {
+          file: '-',
+          message: 'data/inbox/ 目录不存在，请先创建并放入导出的 CSV'
+        }
+      ]
+    };
+  }
+  const files = readdirSync(DATA_INBOX_DIR).filter((f) =>
+    f.toLowerCase().endsWith('.csv')
+  );
+  if (files.length === 0) {
+    return {
+      moved,
+      errors: [{ file: '-', message: 'data/inbox/ 中没有 CSV 文件' }]
+    };
+  }
+  mkdirSync(DATA_BACKUP_DIR, { recursive: true });
+  for (const file of files) {
+    try {
+      const lower = file.toLowerCase();
+      const target = ['members', 'orders', 'channels', 'campaigns'].find((t) =>
+        lower.includes(t)
+      );
+      if (!target) {
+        errors.push({
+          file,
+          message:
+          '无法识别数据类型，请让文件名包含 members / orders / channels / campaigns'
+        });
+        continue;
+      }
+      const raw = readFileSync(path.join(DATA_INBOX_DIR, file), 'utf8');
+      const headerLine = raw.split(/\r?\n/)[0] || '';
+      const header = headerLine.toLowerCase();
+      const missing = INGEST_REQUIRED_COLUMNS[target].filter(
+        (col) => !header.includes(col.toLowerCase())
+      );
+      if (missing.length > 0) {
+        errors.push({ file, message: `缺少必需字段: ${missing.join(', ')}` });
+        continue;
+      }
+      const dest = path.resolve(process.cwd(), 'data', `${target}.csv`);
+      if (existsSync(dest)) {
+        const now = new Date();
+        const ts = dayKey(now) + '-' + pad2(now.getHours()) + pad2(now.getMinutes());
+        copyFileSync(dest, path.join(DATA_BACKUP_DIR, `${target}-${ts}.csv`));
+      }
+      renameSync(path.join(DATA_INBOX_DIR, file), dest);
+      moved.push({ file, target, message: `已导入为 data/${target}.csv` });
+    } catch (error: any) {
+      errors.push({ file, message: error?.message || '导入失败' });
+    }
+  }
+  return { moved, errors };
+}
+
+// ============= 阶段 2 API 路由 =============
+
+// 报告列表（reports/ 目录）
+app.get('/api/reports', async (_req, res) => {
+  try {
+    if (!existsSync(REPORTS_DIR)) return res.json({ reports: [] });
+    const reports = readdirSync(REPORTS_DIR)
+      .filter((f) => f.toLowerCase().endsWith('.md'))
+      .map((f) => {
+        const st = statSync(path.join(REPORTS_DIR, f));
+        return {
+          name: f,
+          size: st.size,
+          modifiedAt: st.mtime.toISOString()
+        };
+      })
+      .sort((a, b) => (a.modifiedAt < b.modifiedAt ? 1 : -1));
+    res.json({ reports });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || '读取报告列表失败' });
+  }
+});
+
+// 报告内容（纯文本 markdown，前端自行下载/预览）
+app.get('/api/reports/:name', (req, res) => {
+  const name = String(req.params.name || '');
+  if (!/^[^\\/]+$/.test(name) || name.includes('..')) {
+    return res.status(400).json({ error: '非法文件名' });
+  }
+  const filePath = path.join(REPORTS_DIR, name);
+  if (!existsSync(filePath)) {
+    return res.status(404).json({ error: '报告不存在' });
+  }
+  res.type('text/markdown; charset=utf-8').send(readFileSync(filePath, 'utf8'));
+});
+
+// 立即生成报告（手动触发，type: daily | weekly）
+app.post('/api/reports/generate', async (req, res) => {
+  try {
+    const type = req.body?.type;
+    if (type !== 'daily' && type !== 'weekly') {
+      return res.status(400).json({ error: 'type 必须为 daily 或 weekly' });
+    }
+    const result = await generateReport(type);
+    res.json(result);
+  } catch (error: any) {
+    console.error('[Report] Generate Error:', error);
+    res.status(500).json({ error: error?.message || '报告生成失败' });
+  }
+});
+
+// 会话导出（Markdown 附件）
+app.get('/api/sessions/:sessionId/export', async (req, res) => {
+  try {
+    const { identity } = await resolveAndEnsureUser(req);
+    const session = await getSession(req.params.sessionId, identity.userId);
+    if (!session) return res.status(404).json({ error: '会话不存在' });
+    const messages = await getMessagesBySession(session.id, identity.userId);
+    const lines: string[] = [
+      `# ${session.title}`,
+      '',
+      `> 导出自 medical-aesthetics-agent · ${new Date().toLocaleString('zh-CN')} · 共 ${messages.length} 条消息`,
+      ''
+    ];
+    for (const m of messages) {
+      lines.push(`## ${m.role === 'user' ? '用户' : '助手'} · ${m.created_at}`);
+      lines.push('');
+      lines.push(m.content);
+      lines.push('');
+    }
+    const md = lines.join('\n');
+    const fileName = `${session.title.replace(/[\\/:*?"<>|]/g, '_')}.md`;
+    res.setHeader('Content-Type', 'text/markdown; charset=utf-8');
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename*=UTF-8''${encodeURIComponent(fileName)}`
+    );
+    res.send(md);
+  } catch (error: any) {
+    console.error('[Export] Error:', error);
+    res.status(500).json({ error: error?.message || '导出失败' });
+  }
+});
+
+// 数据接入：校验并导入 data/inbox/*.csv
+app.post('/api/data/ingest', async (_req, res) => {
+  try {
+    res.json(ingestInbox());
+  } catch (error: any) {
+    console.error('[Ingest] Error:', error);
+    res.status(500).json({ error: error?.message || '数据导入失败' });
+  }
+});
+
+
 // ============= 前端静态资源托管（单二进制部署） =============
 // 部署时将 Vite 构建产物 dist/ 与二进制放在同级目录，由本服务直接托管；
 // 开发模式（vite dev）与 Vercel 部署下 dist 不存在，此段自动跳过。
@@ -2553,6 +3051,8 @@ if (!process.env.VERCEL) {
 ╚════════════════════════════════════════════╝
     `);
   });
+  // 阶段 2：定时报告调度器（仅本地常驻进程启用；Vercel Serverless 不启动）
+  startReportScheduler();
 }
 
 export default app;

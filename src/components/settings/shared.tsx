@@ -8,6 +8,7 @@ export type SettingsTabKey =
   | 'agents'
   | 'models'
   | 'assistant'
+  | 'reports'
   | 'database';
 
 /** 设置分区标题 + 内容容器 */

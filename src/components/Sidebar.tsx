@@ -17,12 +17,15 @@ import {
   Trash2,
   FileText,
   Pencil,
-  ListChecks
+  ListChecks,
+  Download
 } from 'lucide-react';
 import { APP_CONFIG } from '../config';
 import { useSettings } from '../contexts/SettingsContext';
 import { Session } from '../types';
 import { UserPanel } from './UserPanel';
+import { API_PATHS } from '../constants/api';
+import { toast } from './ui/Toast';
 
 interface SidebarProps {
   sessions: Session[];
@@ -113,6 +116,26 @@ export function Sidebar({
     const title = renameValue.trim();
     if (title && title !== session.title) {
       onRenameSession(session.id, title);
+    }
+  };
+
+  // ===== 导出会话为 Markdown =====
+  const exportSession = async (session: Session) => {
+    try {
+      const res = await fetch(`${API_PATHS.sessions}/${session.id}/export`);
+      if (!res.ok) throw new Error(`导出失败 (${res.status})`);
+      const text = await res.text();
+      const blob = new Blob([text], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `${session.title}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+      toast.success('会话已导出为 Markdown');
+    } catch (error) {
+      console.error('[Sidebar] 导出会话失败:', error);
+      toast.error('导出失败');
     }
   };
 
@@ -392,6 +415,11 @@ export function Sidebar({
                                   label: '重命名',
                                   icon: <Pencil />,
                                   onSelect: () => startRename(session)
+                                },
+                                {
+                                  label: '导出 Markdown',
+                                  icon: <Download />,
+                                  onSelect: () => exportSession(session)
                                 },
                                 'separator',
                                 {
