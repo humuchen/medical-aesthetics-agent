@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Button, Input } from 'glisse';
-import { Download, FileClock, Upload } from 'lucide-react';
+import { Download, FileClock, RefreshCw, Upload } from 'lucide-react';
 import { API_PATHS } from '../../constants/api';
 import { Select } from '../ui/Select';
 import { toast } from '../ui/Toast';
@@ -27,6 +27,17 @@ export function ReportsTab() {
   const [generating, setGenerating] = useState<'daily' | 'weekly' | null>(null);
   const [ingesting, setIngesting] = useState(false);
   const [ingestResult, setIngestResult] = useState('');
+  const [syncLogs, setSyncLogs] = useState<
+    Array<{
+      source: string;
+      status: string;
+      rows_accepted: number;
+      rows_rejected: number;
+      started_at: string;
+      message: string;
+    }>
+  >([]);
+  const [syncing, setSyncing] = useState<'run' | 'dry' | null>(null);
 
   const loadReports = useCallback(async () => {
     try {
@@ -36,6 +47,17 @@ export function ReportsTab() {
       setReports(data.reports || []);
     } catch {
       // 列表加载失败不阻塞设置页
+    }
+  }, []);
+
+  const loadSyncLog = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_PATHS.syncLog}?limit=10`);
+      if (!res.ok) return;
+      const data = await res.json();
+      setSyncLogs(data.logs || []);
+    } catch {
+      // ignore
     }
   }, []);
 
@@ -60,7 +82,8 @@ export function ReportsTab() {
       }
     })();
     loadReports();
-  }, [loadReports]);
+    loadSyncLog();
+  }, [loadReports, loadSyncLog]);
 
   const saveKey = async (key: string, value: string) => {
     const res = await fetch(`${API_PATHS.settings}/${key}`, {
@@ -71,6 +94,31 @@ export function ReportsTab() {
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       throw new Error(data.error || '保存失败');
+    }
+  };
+
+  const handleSync = async (dryRun: boolean) => {
+    setSyncing(dryRun ? 'dry' : 'run');
+    try {
+      const res = await fetch(API_PATHS.syncRun, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ dryRun })
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || '同步失败');
+      const results = data.results || [];
+      const lines = results.map(
+        (r: { source: string; message: string }) => `${r.source}：${r.message}`
+      );
+      setIngestResult(lines.join('\n'));
+      if (dryRun) toast.success('干跑完成，未写入数据');
+      else toast.success('同步完成');
+      loadSyncLog();
+    } catch (error: any) {
+      toast.error(error?.message || '同步失败');
+    } finally {
+      setSyncing(null);
     }
   };
 
@@ -295,6 +343,59 @@ export function ReportsTab() {
           >
             {ingestResult}
           </pre>
+        )}
+      </TabSection>
+
+      <TabSection
+        title="数据同步（阶段 B）"
+        description="把各系统的导出文件放到 data/landing/<源>/ 目录（如 data/landing/crm/），触发同步后经过字段归一、枚举校验、质量门禁写入标准表；拒绝行落在 data/rejects/。干跑=只校验不写入。"
+      >
+        <div className="flex items-center gap-2">
+          <Button
+            icon={<RefreshCw size={14} />}
+            disabled={syncing !== null}
+            onClick={() => handleSync(false)}
+          >
+            {syncing === 'run' ? '同步中…' : '立即同步'}
+          </Button>
+          <Button
+            variant="glass"
+            disabled={syncing !== null}
+            onClick={() => handleSync(true)}
+          >
+            {syncing === 'dry' ? '校验中…' : '干跑校验'}
+          </Button>
+        </div>
+        {syncLogs.length === 0 ? (
+          <p className="text-xs mt-3" style={{ color: 'var(--app-text-muted)' }}>
+            暂无同步记录。
+          </p>
+        ) : (
+          <div className="mt-3 flex flex-col gap-1.5">
+            {syncLogs.map((l, i) => (
+              <div
+                key={i}
+                className="text-xs px-2.5 py-1.5 rounded border flex items-center justify-between gap-2"
+                style={{ borderColor: 'var(--app-border)' }}
+              >
+                <span style={{ color: 'var(--app-text)' }}>
+                  {new Date(l.started_at).toLocaleString('zh-CN')} · {l.source}
+                </span>
+                <span
+                  style={{
+                    color:
+                      l.status === 'success'
+                        ? '#2ba471'
+                        : l.status === 'partial'
+                          ? '#ed7b2f'
+                          : '#e34d59'
+                  }}
+                >
+                  {l.status} · +{l.rows_accepted}/-{l.rows_rejected}
+                </span>
+              </div>
+            ))}
+          </div>
         )}
       </TabSection>
     </div>

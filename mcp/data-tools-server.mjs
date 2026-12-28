@@ -130,6 +130,12 @@ const TOOLS = [
 function executeTool(name, args) {
   const tool = TOOLS.find((t) => t.name === name);
   if (!tool) return { error: `未知工具: ${name}` };
+  const DATE_COLS = {
+    members: 'last_visit_date',
+    orders: 'order_date',
+    channels: 'period',
+    campaigns: 'start_date'
+  };
   if (name === 'data_summary') {
     return Object.fromEntries(
       Object.entries(FILES).map(([key, file]) => {
@@ -137,7 +143,21 @@ function executeTool(name, args) {
         return [
           key,
           rows
-            ? { rows: rows.length, columns: Object.keys(rows[0] || {}) }
+            ? (() => {
+                const dateCol = DATE_COLS[key];
+                let latest = null;
+                if (rows.length && rows[0][dateCol] !== undefined) {
+                  for (const r of rows) {
+                    const v = (r[dateCol] || '').trim();
+                    if (v > (latest || '')) latest = v;
+                  }
+                }
+                return {
+                  rows: rows.length,
+                  columns: Object.keys(rows[0] || {}),
+                  ...(latest ? { latest: latest } : {})
+                };
+              })()
             : { rows: 0, missing: true }
         ];
       })

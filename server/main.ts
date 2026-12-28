@@ -89,6 +89,18 @@ async function initDatabase() {
       `CREATE INDEX IF NOT EXISTS idx_messages_session_id ON messages(session_id)`
     );
 
+    await db.execute(`CREATE TABLE IF NOT EXISTS sync_log (
+      id TEXT PRIMARY KEY,
+      source TEXT NOT NULL,
+      status TEXT NOT NULL,
+      rows_in INTEGER,
+      rows_accepted INTEGER,
+      rows_rejected INTEGER,
+      message TEXT,
+      started_at TEXT NOT NULL,
+      finished_at TEXT
+    )`);
+
     await db.execute(`CREATE TABLE IF NOT EXISTS custom_models (
       id TEXT PRIMARY KEY,
       user_id TEXT NOT NULL,
@@ -2616,13 +2628,15 @@ function parseWeeklySchedule(
   return { weekday: REPORT_WEEKDAYS[m[1]], hour, minute };
 }
 
-/** 组装报告生成提示词 */
-function buildReportPrompt(type: 'daily' | 'weekly'): string {
+/** 组装报告生成提示词（含数据新鲜度与最近同步摘要） */
+async function buildReportPrompt(type: 'daily' | 'weekly'): Promise<string> {
   const label = type === 'daily' ? '经营日报' : '经营周报';
   const window =
     type === 'daily'
       ? '统计窗口：最近 7 天（含今天），并与上一个 7 天环比'
       : '统计窗口：最近 4 周（含本周），并与上一周期环比，按周拆分趋势';
+  const freshness = await getDataFreshness();
+  const syncNote = await getRecentSyncNote();
   return `${REPORT_BASE_SYSTEM_PROMPT}
 
 # 任务：生成医美机构${label}
@@ -2632,7 +2646,11 @@ ${window}。
 要求：
 1. 输出一份完整、可直接发送给店长的 Markdown 报告：核心指标快照（表：指标/本期/环比/解读）、关键洞察（3-5 条）、风险提示、行动建议（按优先级）。
 2. 数据不足的指标明确标注“数据缺口”，不要估算。
-3. 只输出报告正文本身，不要额外解释或寒暄。`;
+3. 只输出报告正文本身，不要额外解释或寒暄。
+
+# 数据新鲜度（必须在报告开头标注）
+- 数据截至：${freshness.dataAsOf ?? '未知'}
+- 指标校准于：${freshness.calibratedAt ?? '未记录'}${freshness.calibratedAt ? '' : '（提示：知识库尚未用真实数据校准，分析结论需注明）'}${syncNote ? `\n\n# 最近数据同步摘要\n${syncNote}` : ''}`;
 }
 
 /** 推送报告到企业微信群机器人（markdown 消息，约 4000 字节截断） */
@@ -2711,7 +2729,7 @@ async function generateReport(
     let timedOut = false;
 
     const stream = query({
-      prompt: buildReportPrompt(type),
+      prompt: await buildReportPrompt(type),
       options: {
         cwd: process.cwd(),
         environment: resolveAuthEnv(),
@@ -2753,9 +2771,10 @@ async function generateReport(
       throw new Error('Agent 未返回报告内容（可能未登录或模型不可用）');
     }
 
+    const freshness = await getDataFreshness();
     const header = `> 自动生成于 ${new Date().toLocaleString(
       'zh-CN'
-    )}${timedOut ? '（超时截断，内容可能不完整）' : ''}\n\n`;
+    )} · 数据截至 ${freshness.dataAsOf ?? '未知'} · 指标校准于 ${freshness.calibratedAt ?? '未记录'}${timedOut ? '（超时截断，内容可能不完整）' : ''}\n\n`;
     const content = header + fullResponse.trim() + '\n';
     mkdirSync(REPORTS_DIR, { recursive: true });
     const file = `${label}-${dayKey()}.md`;
@@ -3161,6 +3180,518 @@ function buildMcpServers(): Record<string, { command: string; args: string[] }> 
     }
   };
 }
+
+
+// ============= 阶段 B：数据同步引擎（landing → 标准化 → 质量门禁 → 发布） =============
+
+/** 同步源注册表：真实 CRM/HIS API 连接器就绪后在此追加（把文件读取换成 API 拉取） */
+const SYNC_SOURCES: Array<{
+  id: string;
+  label: string;
+  targetTable: 'members' | 'orders' | 'channels' | 'campaigns';
+  landingDir: string;
+  /** 源字段 → 标准字段重命名映射（未命中的字段原样保留） */
+  mapping: Record<string, string>;
+}> = [
+  {
+    id: 'crm-orders-file',
+    label: 'CRM 订单（文件投放）',
+    targetTable: 'orders',
+    landingDir: path.resolve(process.cwd(), 'data', 'landing', 'crm'),
+    mapping: {}
+  },
+  {
+    id: 'crm-members-file',
+    label: 'CRM 会员（文件投放）',
+    targetTable: 'members',
+    landingDir: path.resolve(process.cwd(), 'data', 'landing', 'crm-members'),
+    mapping: {}
+  }
+];
+
+/** 渠道别名归一（锚定 channel-playbook 六渠道；未识别值进 rejects） */
+const CHANNEL_ALIASES: Record<string, string> = {
+  新美大: '美团',
+  dp: '大众点评',
+  dianping: '大众点评',
+  dy: '抖音',
+  xhs: '小红书',
+  bd: '百度',
+  转介绍: '老客转介绍'
+};
+
+/** 各表规格（必需字段/数值字段/日期字段，与 DATA-ONBOARDING.md 一致） */
+const SYNC_TABLE_SPECS: Record<
+  string,
+  { required: string[]; numeric: string[]; dateCol: string }
+> = {
+  members: {
+    required: ['member_id', 'last_visit_date', 'total_spend'],
+    numeric: ['total_spend', 'visit_count'],
+    dateCol: 'last_visit_date'
+  },
+  orders: {
+    required: ['order_id', 'member_id', 'order_date', 'amount'],
+    numeric: ['amount', 'cost'],
+    dateCol: 'order_date'
+  },
+  channels: {
+    required: ['channel', 'period', 'spend', 'leads'],
+    numeric: ['spend', 'leads', 'arrivals', 'deals'],
+    dateCol: 'period'
+  },
+  campaigns: {
+    required: ['campaign_id', 'channel', 'start_date', 'spend'],
+    numeric: ['spend'],
+    dateCol: 'start_date'
+  }
+};
+
+/** 轻量 CSV 行切分（示例数据不含引号内逗号；复杂清洗走 pandas） */
+function splitCsvLine(line: string): string[] {
+  return line.split(',');
+}
+
+function normDate(v: string): string | null {
+  const s = (v || '').trim();
+  if (!s) return null;
+  let m = /^(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})/.exec(s);
+  if (m) return `${m[1]}-${pad2(Number(m[2]))}-${pad2(Number(m[3]))}`;
+  m = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
+  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
+  return null;
+}
+
+function normPeriod(v: string): string | null {
+  const s = (v || '').trim();
+  let m = /^(\d{4})[-/年](\d{1,2})/.exec(s);
+  if (m) return `${m[1]}-${pad2(Number(m[2]))}`;
+  m = /^(\d{4})(\d{2})$/.exec(s);
+  if (m) return `${m[1]}-${m[2]}`;
+  return null;
+}
+
+function normNumber(v: string): number | null {
+  const s = (v || '').replace(/[¥￥,\s元]/g, '');
+  if (!s) return null;
+  const n = Number(s);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normChannel(v: string): string | null {
+  const s = (v || '').trim();
+  if (!s) return null;
+  return CHANNEL_ALIASES[s] || s;
+}
+
+interface SyncReject {
+  line: number;
+  reason: string;
+  raw: string;
+}
+
+interface SyncSourceResult {
+  source: string;
+  targetTable: string;
+  status: 'success' | 'partial' | 'failed' | 'skipped';
+  rowsIn: number;
+  accepted: number;
+  rejected: number;
+  message: string;
+  rejectsFile?: string;
+  dryRun?: boolean;
+}
+
+/** 已知渠道集合：六渠道 + 标准表现有值（枚举门禁用） */
+function loadKnownChannels(): Set<string> {
+  const known = new Set(['抖音', '小红书', '美团', '大众点评', '百度', '老客转介绍']);
+  for (const table of ['channels.csv', 'members.csv']) {
+    const p = path.resolve(process.cwd(), 'data', table);
+    if (!existsSync(p)) continue;
+    const lines = readFileSync(p, 'utf8').trim().split(/\r?\n/);
+    const h = lines[0].split(',').map((x) => x.trim());
+    const idx = h.indexOf(table === 'channels.csv' ? 'channel' : 'source_channel');
+    if (idx < 0) continue;
+    for (const l of lines.slice(1)) {
+      const v = (l.split(',')[idx] || '').trim();
+      if (v) known.add(v);
+    }
+  }
+  return known;
+}
+
+/** 已知项目品类集合（来自 project-catalog.json） */
+function loadKnownCategories(): Set<string> | null {
+  try {
+    const p = path.resolve(
+      process.cwd(),
+      'knowledge',
+      'domain',
+      'project-catalog.json'
+    );
+    if (!existsSync(p)) return null;
+    const catalog = JSON.parse(readFileSync(p, 'utf8'));
+    return new Set((catalog.categories || []).map((c: any) => c.category));
+  } catch {
+    return null;
+  }
+}
+
+/** 数据新鲜度：标准表最新业务日期 + 指标最近校准日期 */
+async function getDataFreshness(): Promise<{
+  dataAsOf: string | null;
+  calibratedAt: string | null;
+}> {
+  let dataAsOf: string | null = null;
+  try {
+    const p = path.resolve(process.cwd(), 'data', 'orders.csv');
+    if (existsSync(p)) {
+      const lines = readFileSync(p, 'utf8').trim().split(/\r?\n/);
+      const idx = (lines[0] || '').split(',').indexOf('order_date');
+      if (idx >= 0) {
+        for (const l of lines.slice(1)) {
+          const v = (l.split(',')[idx] || '').trim();
+          if (v > (dataAsOf || '')) dataAsOf = v;
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+  let calibratedAt: string | null = null;
+  try {
+    const p = path.resolve(
+      process.cwd(),
+      'knowledge',
+      'domain',
+      'project-catalog.json'
+    );
+    if (existsSync(p)) {
+      const cal = JSON.parse(readFileSync(p, 'utf8'))?.calibration?.last_calibrated;
+      if (cal) calibratedAt = String(cal);
+    }
+  } catch {
+    /* ignore */
+  }
+  return { dataAsOf, calibratedAt };
+}
+
+/** 报告用：最近 24h 同步摘要（无同步返回 null） */
+async function getRecentSyncNote(): Promise<string | null> {
+  try {
+    const result = await db.execute(
+      `SELECT source, status, rows_accepted, rows_rejected, started_at
+       FROM sync_log WHERE started_at >= datetime('now', '-1 day')
+       ORDER BY started_at DESC LIMIT 5`
+    );
+    const rows = result.rows as unknown as Array<{
+      source: string;
+      status: string;
+      rows_accepted: number;
+      rows_rejected: number;
+      started_at: string;
+    }>;
+    if (!rows.length) return null;
+    return rows
+      .map(
+        (r) =>
+          `- ${r.started_at} ${r.source}：新增 ${r.rows_accepted} 行，拒绝 ${r.rows_rejected} 行（${r.status}）`
+      )
+      .join('\n');
+  } catch {
+    return null;
+  }
+}
+
+/** 单源同步：landing → 映射 → 归一 → 质量门禁 →（dryRun 跳过发布）备份+覆写 */
+async function runSourceSync(
+  source: (typeof SYNC_SOURCES)[number],
+  dryRun: boolean
+): Promise<SyncSourceResult> {
+  const startedAt = new Date().toISOString();
+  const spec = SYNC_TABLE_SPECS[source.targetTable];
+  const rejects: SyncReject[] = [];
+  const acceptedRows: Record<string, string>[] = [];
+  let header: string[] = [];
+  let rowsIn = 0;
+
+  const skip = (status: SyncSourceResult['status'], message: string): SyncSourceResult => ({
+    source: source.id,
+    targetTable: source.targetTable,
+    status,
+    rowsIn,
+    accepted: acceptedRows.length,
+    rejected: rejects.length,
+    message
+  });
+
+  if (!existsSync(source.landingDir)) {
+    return skip('skipped', `landing 目录不存在: ${source.landingDir}`);
+  }
+  const files = readdirSync(source.landingDir).filter((f) =>
+    f.toLowerCase().endsWith('.csv')
+  );
+  if (files.length === 0) {
+    return skip('skipped', 'landing 目录中没有 CSV 文件');
+  }
+
+  // 现有标准表头（保持列顺序稳定）
+  const destPath = path.resolve(process.cwd(), 'data', `${source.targetTable}.csv`);
+  if (existsSync(destPath)) {
+    header = splitCsvLine(readFileSync(destPath, 'utf8').split(/\r?\n/)[0]).map((h) => h.trim());
+  }
+
+  // 引用完整性基准：现有 members 的 member_id 集合
+  let memberIds = new Set<string>();
+  const membersPath = path.resolve(process.cwd(), 'data', 'members.csv');
+  if (existsSync(membersPath)) {
+    const lines = readFileSync(membersPath, 'utf8').trim().split(/\r?\n/);
+    const idx = lines[0].split(',').indexOf('member_id');
+    if (idx >= 0) {
+      memberIds = new Set(
+        lines.slice(1).map((l) => (l.split(',')[idx] || '').trim())
+      );
+    }
+  }
+  const knownChannels = loadKnownChannels();
+  const knownCategories = loadKnownCategories();
+
+  for (const file of files) {
+    const lines = readFileSync(path.join(source.landingDir, file), 'utf8')
+      .trim()
+      .split(/\r?\n/)
+      .filter((l) => l.trim());
+    if (lines.length === 0) continue;
+    const srcHeader = splitCsvLine(lines[0]).map((h) => {
+      const key = h.trim();
+      return source.mapping[key] || key;
+    });
+
+    for (let i = 1; i < lines.length; i++) {
+      rowsIn++;
+      const cells = splitCsvLine(lines[i]);
+      const row: Record<string, string> = {};
+      srcHeader.forEach((h, j) => {
+        row[h] = (cells[j] ?? '').trim();
+      });
+
+      // —— 归一化 + 质量门禁（逐行，返回首个失败原因） ——
+      const fail = (reason: string) => {
+        rejects.push({ line: i + 1, reason, raw: lines[i] });
+      };
+
+      // 必需字段非空
+      const missing = spec.required.filter((k) => !row[k]);
+      if (missing.length) {
+        fail(`缺少必需字段: ${missing.join(', ')}`);
+        continue;
+      }
+      // 日期归一
+      const nd = normDate(row[spec.dateCol]);
+      if (!nd) {
+        fail(`日期格式无法识别: ${spec.dateCol}=${row[spec.dateCol]}`);
+        continue;
+      }
+      row[spec.dateCol] = nd;
+      if (row.period !== undefined && row.period) {
+        const np = normPeriod(row.period);
+        if (!np) {
+          fail(`period 格式无法识别: ${row.period}`);
+          continue;
+        }
+        row.period = np;
+      }
+      // 数值字段归一
+      let numericFail = false;
+      for (const nf of spec.numeric) {
+        if (row[nf] !== undefined && row[nf] !== '') {
+          const n = normNumber(row[nf]);
+          if (n === null) {
+            fail(`数值字段无法解析: ${nf}=${row[nf]}`);
+            numericFail = true;
+            break;
+          }
+          row[nf] = String(n);
+        }
+      }
+      if (numericFail) continue;
+      // 值域：毛利非负
+      if (source.targetTable === 'orders' && row.cost !== '' && row.amount !== '') {
+        if (Number(row.cost) > Number(row.amount)) {
+          fail(`值域错误: cost(${row.cost}) > amount(${row.amount})`);
+          continue;
+        }
+      }
+      // 渠道枚举
+      if (row.channel !== undefined) {
+        const c = normChannel(row.channel);
+        if (!c) {
+          fail('channel 为空');
+          continue;
+        }
+        if (!knownChannels.has(c)) {
+          fail(`未识别渠道（请先在知识库确认口径）: ${c}`);
+          continue;
+        }
+        row.channel = c;
+      }
+      // 项目品类枚举
+      if (knownCategories && row.project_category !== undefined) {
+        if (!knownCategories.has(row.project_category)) {
+          fail(`未识别项目品类: ${row.project_category}`);
+          continue;
+        }
+      }
+      // 引用完整性（orders.member_id 必须存在于 members）
+      if (source.targetTable === 'orders' && !memberIds.has(row.member_id)) {
+        fail(`member_id 不存在于会员表: ${row.member_id}`);
+        continue;
+      }
+
+      // 补齐表头中尚未出现的字段
+      for (const k of Object.keys(row)) {
+        if (header.length && !header.includes(k)) continue; // 已有表头：忽略未知列
+      }
+      acceptedRows.push(row);
+    }
+  }
+
+  if (acceptedRows.length > 0 && !header.length) {
+    header = Object.keys(acceptedRows[0]);
+  }
+
+  const status: SyncSourceResult['status'] =
+    rejects.length === 0
+      ? 'success'
+      : acceptedRows.length > 0
+        ? 'partial'
+        : 'failed';
+
+  let rejectsFile: string | undefined;
+  if (rejects.length > 0) {
+    const dir = path.resolve(process.cwd(), 'data', 'rejects');
+    mkdirSync(dir, { recursive: true });
+    rejectsFile = path.join(
+      dir,
+      `${source.id}-${dayKey()}-${pad2(new Date().getHours())}${pad2(new Date().getMinutes())}.csv`
+    );
+    const out = ['line,reason,raw', ...rejects.map((r) => `${r.line},"${r.reason.replace(/"/g, '""')}","${r.raw.replace(/"/g, '""')}"`)];
+    writeFileSync(rejectsFile, out.join('\n') + '\n', 'utf8');
+  }
+
+  // —— 发布（dryRun 跳过）：备份现有文件后覆写为同步结果 ——
+  if (!dryRun && acceptedRows.length > 0) {
+    mkdirSync(path.dirname(destPath), { recursive: true });
+    if (existsSync(destPath)) {
+      const ts =
+        dayKey() + '-' + pad2(new Date().getHours()) + pad2(new Date().getMinutes());
+      const backupDir = path.resolve(process.cwd(), 'data', 'backup');
+      mkdirSync(backupDir, { recursive: true });
+      copyFileSync(
+        destPath,
+        path.join(backupDir, `${source.targetTable}-sync-${ts}.csv`)
+      );
+    }
+    const outHeader = header.length ? header : Object.keys(acceptedRows[0]);
+    const out = [outHeader.join(',')];
+    for (const row of acceptedRows) {
+      out.push(outHeader.map((h) => row[h] ?? '').join(','));
+    }
+    writeFileSync(destPath, out.join('\n') + '\n', 'utf8');
+  }
+
+  const message = dryRun
+    ? `[干跑] 接受 ${acceptedRows.length} 行，拒绝 ${rejects.length} 行（未发布）`
+    : `接受 ${acceptedRows.length} 行，拒绝 ${rejects.length} 行${rejectsFile ? '，rejects: ' + rejectsFile : ''}`;
+
+  // 写入 sync_log
+  const logId = uuidv4();
+  await db.execute({
+    sql: `INSERT INTO sync_log (id, source, status, rows_in, rows_accepted, rows_rejected, message, started_at, finished_at)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    args: [
+      logId,
+      source.id,
+      status,
+      rowsIn,
+      acceptedRows.length,
+      rejects.length,
+      message,
+      startedAt,
+      new Date().toISOString()
+    ]
+  });
+
+  return {
+    source: source.id,
+    targetTable: source.targetTable,
+    status,
+    rowsIn,
+    accepted: acceptedRows.length,
+    rejected: rejects.length,
+    message,
+    rejectsFile,
+    dryRun
+  };
+}
+
+/** 手动触发同步（source 缺省则跑全部源；dryRun=true 只校验不发布） */
+app.post('/api/sync/run', async (req, res) => {
+  try {
+    const { source, dryRun } = req.body || {};
+    const targets = source
+      ? SYNC_SOURCES.filter((s) => s.id === source)
+      : SYNC_SOURCES;
+    if (source && targets.length === 0) {
+      return res.status(400).json({ error: `未知同步源: ${source}` });
+    }
+    const results: SyncSourceResult[] = [];
+    for (const s of targets) {
+      try {
+        results.push(await runSourceSync(s, Boolean(dryRun)));
+      } catch (error: any) {
+        results.push({
+          source: s.id,
+          targetTable: s.targetTable,
+          status: 'failed',
+          rowsIn: 0,
+          accepted: 0,
+          rejected: 0,
+          message: error?.message || '同步异常'
+        });
+      }
+    }
+    res.json({ results, dryRun: Boolean(dryRun) });
+  } catch (error: any) {
+    console.error('[Sync] Run Error:', error);
+    res.status(500).json({ error: error?.message || '同步失败' });
+  }
+});
+
+// 同步源清单
+app.get('/api/sync/sources', (_req, res) => {
+  res.json({
+    sources: SYNC_SOURCES.map((s) => ({
+      id: s.id,
+      label: s.label,
+      targetTable: s.targetTable,
+      landingReady: existsSync(s.landingDir)
+    }))
+  });
+});
+
+// 同步日志（最近 N 条）
+app.get('/api/sync/log', async (req, res) => {
+  try {
+    const limit = Math.min(Number(req.query.limit) || 20, 100);
+    const result = await db.execute(
+      `SELECT * FROM sync_log ORDER BY started_at DESC LIMIT ${limit}`
+    );
+    res.json({ logs: result.rows });
+  } catch (error: any) {
+    res.status(500).json({ error: error?.message || '读取同步日志失败' });
+  }
+});
 
 
 // ============= 前端静态资源托管（单二进制部署） =============

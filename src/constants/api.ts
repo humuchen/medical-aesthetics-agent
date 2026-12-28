@@ -54,7 +54,12 @@ export const API_PATHS = {
   reportsGenerate: '/api/reports/generate',
 
   /** 数据接入（data/inbox 导入） */
-  dataIngest: '/api/data/ingest'
+  dataIngest: '/api/data/ingest',
+
+  /** 数据同步引擎（阶段 B） */
+  syncRun: '/api/sync/run',
+  syncSources: '/api/sync/sources',
+  syncLog: '/api/sync/log'
 } as const;
 
 /**
