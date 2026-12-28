@@ -21,7 +21,7 @@
 - Node.js + Express (RESTful API)
 - TypeScript
 - @tencent-ai/agent-sdk (Agent SDK)
-- better-sqlite3 (SQLite 数据库)
+- @libsql/client (SQLite / Turso 兼容数据库)
 
 **前端**
 
@@ -35,9 +35,7 @@
 ```
 web-agent/
 ├── server/                     # 后端服务
-│   ├── main.ts               # Express 服务器入口
-│   ├── db.ts                  # 数据库操作
-│   └── index.d.ts             # 类型定义
+│   ├── main.ts               # Express 服务器入口（Agent SDK 集成、数据库操作均在其中）
 ├── src/                       # 前端源码
 │   ├── components/            # React 组件
 │   │   ├── ChatMessages.tsx   # 消息列表
@@ -137,7 +135,7 @@ const result = await unstable_v2_authenticate({
 
 ### 2. 数据库设计
 
-**核心文件**: `server/db.ts`
+**核心文件**: `server/main.ts`（数据库初始化与 CRUD 均在该文件内）
 
 使用 SQLite 存储会话和消息：
 
@@ -292,7 +290,7 @@ const handleAllow = async () => {
 
 ### 5. 会话恢复机制
 
-**核心文件**: `server/main.ts`, `server/db.ts`
+**核心文件**: `server/main.ts`
 
 Agent SDK 支持使用 `resume` 参数恢复对话上下文：
 
@@ -513,28 +511,30 @@ const handleExport = async () => {
 
 ### 场景 6: 修改数据库结构
 
-在 `server/db.ts` 中添加新字段或表：
+在 `server/main.ts` 中添加新字段或表（项目使用 @libsql/client，参数化查询用 `db.execute({ sql, args })`）：
 
 ```typescript
-// 添加新字段到 sessions 表
-db.exec(`
-  ALTER TABLE sessions ADD COLUMN tags TEXT;
-`);
+// 添加新字段到 sessions 表（旧库兼容：列已存在时会抛错，需捕获）
+try {
+  await db.execute(`ALTER TABLE sessions ADD COLUMN tags TEXT`);
+} catch {
+  // 列已存在时忽略
+}
 
 // 创建新表
-db.exec(`
-  CREATE TABLE IF NOT EXISTS user_settings (
-    user_id TEXT PRIMARY KEY,
-    preferences TEXT NOT NULL,
-    created_at TEXT NOT NULL
-  );
-`);
+await db.execute(`CREATE TABLE IF NOT EXISTS user_settings (
+  user_id TEXT PRIMARY KEY,
+  preferences TEXT NOT NULL,
+  created_at TEXT NOT NULL
+)`);
 
-// 添加操作函数
-export function updateSessionTags(id: string, tags: string[]): boolean {
-  const stmt = db.prepare('UPDATE sessions SET tags = ? WHERE id = ?');
-  const result = stmt.run(JSON.stringify(tags), id);
-  return result.changes > 0;
+// 添加操作函数（libsql 参数化查询）
+export async function updateSessionTags(id: string, tags: string[]): Promise<boolean> {
+  const result = await db.execute({
+    sql: 'UPDATE sessions SET tags = ? WHERE id = ?',
+    args: [JSON.stringify(tags), id],
+  });
+  return result.rowsAffected > 0;
 }
 ```
 
@@ -1020,17 +1020,20 @@ app.post('/api/chat', requireAuth, async (req, res) => {
 
 ### 6. 添加消息搜索功能
 
-在 `server/db.ts` 中添加:
+在 `server/main.ts` 中添加:
 
 ```typescript
-export function searchMessages(query: string): DbMessage[] {
-  const stmt = db.prepare(`
-    SELECT * FROM messages
-    WHERE content LIKE ?
-    ORDER BY created_at DESC
-    LIMIT 100
-  `);
-  return stmt.all(`%${query}%`) as DbMessage[];
+export async function searchMessages(query: string): Promise<DbMessage[]> {
+  const result = await db.execute({
+    sql: `
+      SELECT * FROM messages
+      WHERE content LIKE ?
+      ORDER BY created_at DESC
+      LIMIT 100
+    `,
+    args: [`%${query}%`],
+  });
+  return result.rows as unknown as DbMessage[];
 }
 ```
 
@@ -1447,8 +1450,8 @@ app.get('/api/models', async (req, res) => {
 - [CodeBuddy Agent SDK 文档](https://codebuddy.tencent.com)
 - [Express.js 官方文档](https://expressjs.com/)
 - [React Router 文档](https://reactrouter.com/)
-- [TDesign React 组件库](https://tdesign.tencent.com/react/)
-- [better-sqlite3 文档](https://github.com/WiseLibs/better-sqlite3)
+- [Glisse 组件库](https://www.npmjs.com/package/glisse)
+- [libsql client 文档](https://github.com/tursodatabase/libsql-client-ts)
 - [Server-Sent Events (SSE) 规范](https://html.spec.whatwg.org/multipage/server-sent-events.html)
 
 ---

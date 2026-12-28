@@ -25,9 +25,9 @@
 
 - **后端**: Node.js + Express + TypeScript
 - **前端**: React 18 + TypeScript + Vite
-- **UI**: TDesign React 组件库
+- **UI**: Glisse 组件库 + Tailwind CSS
 - **AI**: CodeBuddy Agent SDK (`@tencent-ai/agent-sdk`)
-- **数据库**: SQLite (better-sqlite3)
+- **数据库**: SQLite（@libsql/client，配 TURSO_DATABASE_URL 可切 Turso 云端）
 
 ## 快速开始
 
@@ -74,18 +74,18 @@ npm run dev
 ```
 medical-aesthetics-agent/
 ├── server/                    # 后端服务
-│   ├── index.ts              # Express + SSE 服务（含 Agent SDK 集成）
-│   ├── index.d.ts
-│   └── db.ts                 # SQLite 数据库操作
+│   ├── main.ts               # Express + SSE 服务（Agent SDK 集成、SQLite 操作，单文件实现）
 ├── src/                      # 前端源码
 │   ├── components/           # React 组件（含 NewChatView 示例提问）
-│   ├── hooks/                # 自定义 Hooks（useAgents 内含默认 Agent 配置）
+│   ├── hooks/                # 自定义 Hooks（useChat/useSessions/useAgents/useTheme 等）
 │   ├── pages/                # 页面组件
 │   ├── utils/iconMap.ts      # 图标映射
 │   ├── config.ts            # 应用名称/品牌配置
 │   ├── types.ts             # 类型定义
 │   └── App.tsx
-├── data/                     # SQLite 数据库（运行时生成）
+├── data/                     # SQLite 数据库（运行时生成）+ 示例业务数据（members/orders/channels.csv）
+├── knowledge/                # 医美领域静态知识库（指标字典/合规规则/机构配置，见 knowledge/README.md）
+├── scripts/build-binary.mjs  # Bun 单二进制打包脚本（npm run compile）
 ├── .env.example             # 环境变量模板
 └── package.json
 ```
@@ -94,10 +94,10 @@ medical-aesthetics-agent/
 
 如需自定义 Agent 的系统提示词、新增细分场景 Agent、调整 UI 或后端逻辑，请查看 [DEVELOPMENT.md](./DEVELOPMENT.md)。常用定制点：
 
-- **默认 Agent 系统提示词**：`src/hooks/useAgents.ts` 中的 `MEDICAL_AESTHETICS_SYSTEM_PROMPT`
-- **后端兜底提示词**：`server/index.ts` 中的 `defaultSystemPrompt`
+- **默认 Agent 系统提示词**：`src/constants/agent.ts` 中的 `MEDICAL_AESTHETICS_SYSTEM_PROMPT`
+- **后端兜底提示词**：`server/main.ts` 中的 `defaultSystemPrompt`
 - **应用品牌**：`src/config.ts`
-- **欢迎页示例问题**：`src/components/NewChatView.tsx` 中的 `EXAMPLE_PROMPTS`
+- **欢迎页示例问题**：`src/components/NewChatView.tsx` 中的 `CAPABILITY_CHIPS`（`EXAMPLE_PROMPTS` 数组位于 `src/constants/agent.ts`）
 
 ## License
 

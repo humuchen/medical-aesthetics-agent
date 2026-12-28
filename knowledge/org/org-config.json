@@ -1,0 +1,44 @@
+{
+  "confidence": "high",
+  "updated": "2026-12-28",
+  "note": "本机构内部口径配置。与 data/ 示例数据对齐；接入真实机构后更新门店/咨询师/成本假设。",
+  "org": {
+    "name": "示例医美机构",
+    "region": "青岛",
+    "region_note": "区域基准见 benchmark/qingdao-market.md（占位，低置信度）；示例数据城市字段为上海/杭州，接入真实数据后以机构所在城市为准",
+    "stores": [
+      { "id": "store-001", "name": "总店", "is_default": true, "note": "单店起步；连锁化时在此追加门店并给 orders/members 增加 store_id 维度" }
+    ],
+    "consultants": [
+      { "id": "咨询师A", "focus": "整形手术为主，兼皮肤管理", "note": "示例数据中的归属咨询师，业绩对比用 orders.consultant" },
+      { "id": "咨询师B", "focus": "注射微整为主" },
+      { "id": "咨询师C", "focus": "皮肤管理为主" }
+    ]
+  },
+  "thresholds": {
+    "sleep_days": 180,
+    "sleep_days_note": "沉睡客户阈值：last_visit_date 距今超过 180 天视为沉睡（members.last_visit_date）",
+    "churn_warning_days": 90,
+    "churn_warning_note": "流失预警阈值：90-180 天未到店进入挽留观察",
+    "active_days": 90,
+    "high_value_percentile": 20,
+    "high_value_note": "高价值客户取 total_spend 前 20%，或 is_vip=true"
+  },
+  "fiscal": {
+    "year_start": "01-01",
+    "year_end": "12-31",
+    "note": "财年为自然年口径；月度对比默认自然月。如机构另有财年（如 4 月起），在此修改",
+    "month_compare_default": "环比（本月 vs 上月）"
+  },
+  "cost_assumptions": {
+    "note": "固定成本假设（仅在做净利近似估算时使用，正常分析以项目毛利为准）",
+    "monthly_fixed_cost_note": "房租/人力/平台佣金等固定成本未在示例数据中体现，估算净利润前必须先向用户确认固定成本",
+    "platform_commission_note": "美团/大众点评佣金已含在 channels.spend 中，渠道 ROI 计算不重复扣除"
+  },
+  "data_mapping": {
+    "members": "data/members.csv",
+    "orders": "data/orders.csv",
+    "channels": "data/channels.csv",
+    "amount_meaning": "实收口径（毛收入勿混用）"
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "confidence": "high",
+  "updated": "2026-12-28",
+  "note": "对外表述输出前逐条自检本词表。severity: high=必须替换或删除; medium=必须改写为 suggestion 表述; low=提示用户复核",
+  "entries": [
+    { "term": "最安全", "severity": "high", "type": "绝对化+安全性承诺", "suggestion": "采用成熟、规范操作的主流方案" },
+    { "term": "最有效", "severity": "high", "type": "绝对化+疗效承诺", "suggestion": "针对不同情况效果有差异，面诊后评估" },
+    { "term": "第一", "severity": "high", "type": "绝对化排名", "suggestion": "删除或改为可查证的客观描述" },
+    { "term": "顶级", "severity": "high", "type": "绝对化", "suggestion": "经验丰富 / 资深" },
+    { "term": "独家", "severity": "high", "type": "绝对化", "suggestion": "删除，除非有可查证的独占资质" },
+    { "term": "永久", "severity": "high", "type": "效果持久性承诺", "suggestion": "维持时间因个人情况而异（如注射类通常 4-6 个月左右）" },
+    { "term": "根治", "severity": "high", "type": "疗效承诺", "suggestion": "改善 / 缓解" },
+    { "term": "100%", "severity": "high", "type": "效果承诺", "suggestion": "删除具体比例承诺" },
+    { "term": "零风险", "severity": "high", "type": "安全性承诺", "suggestion": "规范操作下风险较低，具体风险面诊时告知" },
+    { "term": "无任何副作用", "severity": "high", "type": "安全性承诺", "suggestion": "常见反应轻微且短暂（如轻微红肿）" },
+    { "term": "一次见效", "severity": "high", "type": "疗效承诺", "suggestion": "通常需要疗程，单次改善幅度因人而异" },
+    { "term": "不满意全额退款", "severity": "high", "type": "承诺", "suggestion": "按机构公示的售后政策执行（写入具体条款）" },
+    { "term": "无效退款", "severity": "high", "type": "承诺", "suggestion": "同上" },
+    { "term": "逆生长", "severity": "high", "type": "夸大功效", "suggestion": "删除" },
+    { "term": "干细胞", "severity": "high", "type": "违禁/超范围宣称", "suggestion": "删除（未获批项目禁止宣传）" },
+    { "term": "无痛", "severity": "medium", "type": "体验承诺", "suggestion": "不适感轻微 / 表麻下进行" },
+    { "term": "韩国专家", "severity": "medium", "type": "资质存疑", "suggestion": "仅使用可查证的执业医师资质与职称" },
+    { "term": "名医", "severity": "medium", "type": "头衔模糊", "suggestion": "执业医师 + 具体职称/年限" },
+    { "term": "网红医生", "severity": "medium", "type": "头衔模糊", "suggestion": "执业医师 + 具体职称/年限" },
+    { "term": "抗衰逆龄", "severity": "medium", "type": "夸大功效", "suggestion": "改善肤质外观 / 延缓外观衰老迹象" },
+    { "term": "再不打就老了", "severity": "medium", "type": "制造焦虑", "suggestion": "中性需求描述 + 面诊建议" },
+    { "term": "童颜针", "severity": "low", "type": "俗称", "suggestion": "使用获批产品通用名，俗称首次出现加注" },
+    { "term": "少女针", "severity": "low", "type": "俗称", "suggestion": "同上" }
+  ],
+  "usage": [
+    "扫描时对输出文本做包含匹配（含变体：'100%有效' 命中 '100%'）",
+    "severity=high 命中：必须替换为 suggestion 或删除，不可保留原词",
+    "severity=medium 命中：按 suggestion 改写",
+    "severity=low 命中：保留但在风险提示中列出，提醒用户复核"
+  ]
+}
