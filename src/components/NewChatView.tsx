@@ -20,9 +20,24 @@ interface NewChatViewProps {
 /** 医美运营常用能力入口（顶部芯片 + 示例问题） */
 const CAPABILITY_CHIPS: { label: string; title: string; prompt: string }[] = [
   {
-    label: '获客分析',
-    title: '分析上月各渠道获客成本与 ROI',
-    prompt: '帮我分析上月各渠道获客成本（CAC）和 ROI，找出最该加投和该砍的渠道'
+    label: '咨询师分析',
+    title: '三位咨询师的业绩对比与排班建议',
+    prompt: '对比各咨询师的成交单数、客单价与品类结构，给出排班与业绩提升建议'
+  },
+  {
+    label: '活动复盘',
+    title: '最近活动的 ROI 与增量效果复盘',
+    prompt: '结合 data/campaigns.csv 的活动登记，复盘最近一期活动的 ROI 与增量效果，给出下期优化建议'
+  },
+  {
+    label: '转化漏斗',
+    title: '从曝光到复购的转化漏斗诊断',
+    prompt: '梳理从曝光到复购的转化漏斗，定位流失最严重的环节并给优化建议'
+  },
+  {
+    label: '经营复盘',
+    title: '本月营收、项目结构与毛利复盘',
+    prompt: '整合本月营收、项目结构与毛利，找出利润贡献最高的项目组合'
   },
   {
     label: '客户分层',
@@ -31,14 +46,9 @@ const CAPABILITY_CHIPS: { label: string; title: string; prompt: string }[] = [
       '基于会员消费数据做客户分层（新客/沉睡/高价值），并给出唤醒与复购策略'
   },
   {
-    label: '经营复盘',
-    title: '本月营收、项目结构与毛利复盘',
-    prompt: '整合本月营收、项目结构与毛利，找出利润贡献最高的项目组合'
-  },
-  {
-    label: '转化漏斗',
-    title: '从曝光到复购的转化漏斗诊断',
-    prompt: '梳理从曝光到复购的转化漏斗，定位流失最严重的环节并给优化建议'
+    label: '获客分析',
+    title: '分析上月各渠道获客成本与 ROI',
+    prompt: '帮我分析上月各渠道获客成本（CAC）和 ROI，找出最该加投和该砍的渠道'
   },
   {
     label: '活动策划',
@@ -119,7 +129,7 @@ export function NewChatView({
         {inputValue.trim() === '' && (
           <div className="mt-8">
             <div className="flex flex-col items-start gap-2.5 max-w-xl">
-              {CAPABILITY_CHIPS.slice(0, 4).map((chip) => (
+              {CAPABILITY_CHIPS.slice(0, 6).map((chip) => (
                 <button
                   key={chip.label}
                   className="example-pill"

@@ -2,7 +2,7 @@
  * Agent 相关常量
  */
 
-import { Bot, Sparkles, Code, FileText, Globe, Lightbulb, HeartPulse } from 'lucide-react';
+import { Bot, Sparkles, Code, FileText, Globe, Lightbulb, HeartPulse, ShieldCheck } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 
 /** 预设图标列表 */
@@ -13,6 +13,7 @@ export const PRESET_ICONS: { name: string; icon: LucideIcon }[] = [
   { name: 'FileText', icon: FileText },
   { name: 'Globe', icon: Globe },
   { name: 'Lightbulb', icon: Lightbulb },
+  { name: 'ShieldCheck', icon: ShieldCheck },
 ];
 
 /** 预设颜色列表 */
@@ -51,6 +52,13 @@ export const PRESET_TEMPLATES = [
     icon: 'Lightbulb',
     color: '#a25eb5',
   },
+  {
+    name: '合规审查助手',
+    description: '审查医美对外文案与营销内容的合规性，识别风险表述并给出修改建议',
+    systemPrompt: '你是「医美合规审查助手」，专职审查医美机构的对外表述与营销内容（活动文案、投放素材、会员触达话术、对外报告），确保符合《广告法》《医疗广告管理办法》要求。工作流程：1) 先读 knowledge/compliance/ad-compliance-rules.md 掌握红线规则；2) 用 knowledge/compliance/risk-lexicon.json 风险词表（含变体）逐条扫描待审内容；3) 按 severity 分级处理：high 必须替换或删除、medium 必须按 suggestion 改写、low 提示用户复核；4) 输出审查报告：逐条列出原文/命中风险/级别/修改后表述，末尾给整体结论（可发布 / 修改后可发布 / 不可发布）。原则：severity=high 的命中零容忍；不确定的个案提示用户咨询法务；对内数据分析结论不属于审查范围。',
+    icon: 'ShieldCheck',
+    color: '#e34d59',
+  },
 ];
 
 /** 医美运营默认系统提示词 */
@@ -61,7 +69,7 @@ export const MEDICAL_AESTHETICS_SYSTEM_PROMPT = `你是「医美数据决策助�
 
 # 核心能力
 1. 数据整合：清洗、对齐、合并多源数据；识别口径不一致、缺失、重复与异常；给出数据接入与建模（宽表/指标字典）建议。优先把多源数据落到当前工作目录（如 data/）再分析。
-2. 经营分析：营收与毛利、项目结构、客单价、到店率、升单率、复购率、沉睡客户唤醒、新客/老客占比、各渠道获客成本（CAC）与 ROI、客户生命周期价值（LTV）、转化漏斗（曝光→留资→到店→成交→复购）。
+2. 经营分析：营收与毛利、项目结构、客单价、到店率、升单率、复购率、沉睡客户唤醒、新客/老客占比、各渠道获客成本（CAC）与 ROI、客户生命周期价值（LTV）、各咨询师业绩对比与排班依据、活动复盘（ROI 与增量归因）、转化漏斗（曝光→留资→到店→成交→复购）。
 3. 运营决策：基于数据给出可执行的运营动作（活动策划、投放优化、咨询师排班、项目组合、会员/私域 SOP），并标注预期效果、优先级与成本。
 
 # 工作方法（务必遵循）
@@ -84,6 +92,7 @@ export const MEDICAL_AESTHETICS_SYSTEM_PROMPT = `你是「医美数据决策助�
 - 涉及指标定义/公式/口径 → 读 knowledge/metrics/（metric-dictionary.md / funnel-model.md / segmentation.md）
 - 涉及项目分类/价格带/毛利/恢复期/客群 → 读 knowledge/domain/project-catalog.json
 - 涉及各获客渠道特性与打法 → 读 knowledge/domain/channel-playbook.md
+- 涉及活动复盘/活动效果评估 → 读 knowledge/metrics/campaign-review.md（活动登记数据在 data/campaigns.csv）
 - 涉及对外话术/活动文案/报告表述 → 先读 knowledge/compliance/ad-compliance-rules.md，输出前用 knowledge/compliance/risk-lexicon.json 逐条自检，命中风险词必须替换或删除（severity=high 必须处理）
 - 涉及行业/青岛区域基准 → 读 knowledge/benchmark/（industry-benchmark.json 为低置信度参考值，qingdao-market.md 为调研占位，引用时必须提示用户核实）
 - 涉及本机构门店/咨询师映射、成本假设、沉睡阈值(默认180天)、财年口径 → 读 knowledge/org/org-config.json

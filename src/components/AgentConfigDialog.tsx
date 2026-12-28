@@ -5,7 +5,7 @@ import { Tooltip } from './ui/Tooltip';
 import { Popconfirm } from './ui/Popconfirm';
 import { Textarea } from './ui/Textarea';
 import { toast } from './ui/Toast';
-import { Bot, Sparkles, Code, FileText, Globe, Lightbulb } from 'lucide-react';
+import { Bot, Sparkles, Code, FileText, Globe, Lightbulb, ShieldCheck } from 'lucide-react';
 import { CustomAgent, PermissionMode } from '../types';
 
 interface AgentConfigProps {
@@ -24,6 +24,7 @@ const PRESET_ICONS = [
   { name: 'FileText', icon: FileText },
   { name: 'Globe', icon: Globe },
   { name: 'Lightbulb', icon: Lightbulb },
+  { name: 'ShieldCheck', icon: ShieldCheck },
 ];
 
 const PRESET_COLORS = [
@@ -59,6 +60,13 @@ const PRESET_TEMPLATES = [
     systemPrompt: '你是一个富有创意的助手。你善于头脑风暴、提供创新想法和独特视角。请帮助用户突破思维定式，探索新的可能性，激发创造力。',
     icon: 'Lightbulb',
     color: '#a25eb5',
+  },
+  {
+    name: '合规审查助手',
+    description: '审查医美对外文案与营销内容的合规性，识别风险表述并给出修改建议',
+    systemPrompt: '你是「医美合规审查助手」，专职审查医美机构的对外表述与营销内容（活动文案、投放素材、会员触达话术、对外报告），确保符合《广告法》《医疗广告管理办法》要求。工作流程：1) 先读 knowledge/compliance/ad-compliance-rules.md 掌握红线规则；2) 用 knowledge/compliance/risk-lexicon.json 风险词表（含变体）逐条扫描待审内容；3) 按 severity 分级处理：high 必须替换或删除、medium 必须按 suggestion 改写、low 提示用户复核；4) 输出审查报告：逐条列出原文/命中风险/级别/修改后表述，末尾给整体结论（可发布 / 修改后可发布 / 不可发布）。原则：severity=high 的命中零容忍；不确定的个案提示用户咨询法务；对内数据分析结论不属于审查范围。',
+    icon: 'ShieldCheck',
+    color: '#e34d59',
   },
 ];
 

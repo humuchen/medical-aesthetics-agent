@@ -1,7 +1,11 @@
 {
   "confidence": "medium",
   "updated": "2026-12-28",
-  "note": "价格带与毛利率为示例数据的典型区间假设，接入真实机构后以实际订单数据校准",
+  "note": "价格带与毛利率结合示例数据校准（见 calibration 字段）；接入真实机构后持续更新",
+  "calibration": {
+    "last_calibrated": "2026-12-28",
+    "basis": "按 data/orders.csv 示例订单实算毛利率（amount/cost）校准；玻尿酸区间由假设 [0.65,0.70] 修正为实算区间 [0.68,0.72]，其余项目假设区间均覆盖实算值"
+  },
   "categories": [
     {
       "category": "皮肤管理",
@@ -40,7 +44,7 @@
         {
           "name": "玻尿酸",
           "price_band": [3800, 5100],
-          "gross_margin_range": [0.65, 0.70],
+          "gross_margin_range": [0.68, 0.72],
           "recovery_period": "1-2 天肿胀期",
           "audience": "塑形/填充需求，30-45 岁为主",
           "role": "利润主力，注意合规表述（不得承诺持久效果）"

@@ -10,6 +10,7 @@ import {
   TrendingUp,
   PieChart,
   Activity,
+  ShieldCheck,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -26,4 +27,5 @@ export const ICON_MAP: Record<string, LucideIcon> = {
   TrendingUp,
   PieChart,
   Activity,
+  ShieldCheck,
 };

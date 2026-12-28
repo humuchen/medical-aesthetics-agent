@@ -9,6 +9,7 @@
 | `metrics/metric-dictionary.md` | 指标定义、公式、数据来源字段与口径注意事项 | 涉及任何指标计算/口径争议 | high |
 | `metrics/funnel-model.md` | 曝光→留资→到店→成交→复购漏斗模型与流失诊断方法 | 涉及转化漏斗、流失分析 | high |
 | `metrics/segmentation.md` | 客户分层模型（RFM/新客/沉睡/高价值）与分层策略 | 涉及客户分层、唤醒/复购策略 | high |
+| `metrics/campaign-review.md` | 活动复盘与增量归因 SOP（基线对比、ROI 口径、成本完整性） | 涉及活动效果评估、投放复盘 | high |
 | `domain/project-catalog.json` | 项目分类、价格带、毛利假设、恢复期、适用客群 | 涉及项目结构、毛利、定价分析 | medium |
 | `domain/channel-playbook.md` | 各获客渠道特性、线索质量与打法 | 涉及渠道分析、投放建议 | medium |
 | `compliance/ad-compliance-rules.md` | 医美广告合规规则（表述红线、资质与价格要求） | 任何对外话术/文案/报告输出前 | high |

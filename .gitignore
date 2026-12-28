@@ -1,7 +1,8 @@
 # See https://help.github.com/articles/ignoring-files/ for more about ignoring files.
 
 # dependencies
-/data
+# 运行时数据目录：只忽略 SQLite 库文件，保留示例 CSV 与 README 入库
+/data/chat.db*
 /dist
 /node_modules
 /.pnp
