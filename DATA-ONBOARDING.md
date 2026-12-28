@@ -117,3 +117,64 @@ printf '%s\n' '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocol
 # 登录状态检查
 curl -s --noproxy '*' http://localhost:3000/api/check-login
 ```
+
+## 九、数据同步引擎（阶段 B）：从人工 inbox 到自动 landing
+
+**两条通道分工**：
+- `data/inbox/` → 人工兑底：手动投放全量 CSV，设置页「从 data/inbox 导入」做字段校验 + 全量替换。适合无 API 权限的系统、或一次性初始化。
+- `data/landing/<源>/` → 连接器自动通道：同步引擎做 映射→归一→质量门禁→发布。当前两个“文件投放”连接器是参考实现；接真 API 时只换取数步骤，映射/门禁/发布全复用。
+
+**目录结构**：
+
+```
+data/
+├── members.csv orders.csv channels.csv campaigns.csv   # 标准四表（同步/导入的发布产物）
+├── inbox/                # 人工全量投放（兑底，不进版本库）
+├── landing/              # 连接器落地（自动通道）
+│   ├── crm/orders-batch.csv      → 源 crm-orders-file
+│   └── crm-members/xxx.csv       → 源 crm-members-file
+├── rejects/              # 被门禁拒绝的行（line,reason,raw 留痕）
+└── backup/               # 发布前自动备份（*-sync-*.csv）+ 每日 db 快照
+```
+
+**同步源注册表（SYNC_SOURCES）**：
+
+| 源 id | 目标表 | landing 目录 | 取数方式 |
+|---|---|---|---|
+| crm-orders-file | orders | data/landing/crm/ | 文件投放（真 API 替换取数） |
+| crm-members-file | members | data/landing/crm-members/ | 文件投放 |
+
+**质量门禁（7 条，发布前逐行校验）**：必需字段非空 · 日期归一（YYYY-MM-DD，支持斜杠）· 数值可解析 · 毛利非负（cost≤amount）· 渠道枚举归一（别名→标准，未识别拒绝）· 项目品类枚举（来自 project-catalog）· 引用完整性（orders.member_id∈members）。
+
+**示例落地文件** `data/landing/crm/orders-batch.csv`（前几行过门禁，后两行各触发一条，便于演示）：
+
+```csv
+order_id,member_id,order_date,project_category,project_name,amount,cost,is_new_customer,consultant,store_id
+O001,M001,2025-06-18,皮肤管理,光子嫩肤,3200,900,false,咨询师A,store-001    # 正常
+O003,M002,2025/7/2,整形手术,双眼皮,12800,5200,false,咨询师A,store-001      # 日期 2025/7/2 → 归一 2025-07-02
+O099,M999,2025-07-21,皮肤管理,光子嫩肤,3000,900,false,咨询师A,store-001    # 门禁: member_id M999 不存在 → 拒绝
+O097,M001,2025-07-22,皮肤管理,水光针,2900,9999,false,咨询师A,store-001     # 门禁: cost 9999 > amount 2900 → 拒绝
+```
+
+> 注：真实投放时去掉行尾注释（CSV 不支持行内 # 注释）。示例仅用于说明门禁行为。
+
+**操作流程**：
+1. 把各系统导出/抓取的 CSV 放进对应 `data/landing/<源>/`
+2. 设置 → 报告与自动化 → 数据同步：
+   - 「干跑校验」：只跑门禁不写库，先看接受/拒绝计数
+   - 「立即同步」：备份现有标准表 → 发布归一后数据；拒绝行进 `data/rejects/`
+3. 看结果：区块内同步日志（sync_log）+ `data/rejects/` 留痕
+4. 报告自动带新鲜度：日报/周报头部标注「数据截至 X · 指标校准于 Y」，含最近 24h 同步摘要
+
+**真 API 连接器怎么接**：把 `SYNC_SOURCES` 里该源的文件读取换成 fetch（CRM/HIS/平台开放 API），mapping/归一/门禁/发布零改动；Vercel 下把 stdio MCP 换 SSE 网关、调度器关闭，同步改由定时任务触发。
+
+**命令速查（补充）**：
+
+```bash
+# 手动同步 / 干跑
+curl -X POST --noproxy '*' http://localhost:3000/api/sync/run -H 'Content-Type: application/json' -d '{"source":"crm-orders-file","dryRun":true}'
+# 看同步日志
+curl -s --noproxy '*' "http://localhost:3000/api/sync/log?limit=10"
+# 看拒绝明细
+cat data/rejects/*.csv
+```

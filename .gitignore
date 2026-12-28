@@ -5,6 +5,8 @@
 /data/chat.db*
 /data/backup/
 /data/inbox/
+/data/landing/
+/data/rejects/
 /data/.keys.json
 /dist
 /node_modules
