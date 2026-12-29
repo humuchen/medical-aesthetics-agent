@@ -31,6 +31,7 @@ import {
   shutdownHarnessCore,
   StreamPiiRedactor,
 } from './harness-bridge.js';
+import { checkCompleteness } from './sync-quality.js';
 
 /** 降级本地账户 ID（未接入任何登录体系时的统一归属账户） */
 const FALLBACK_USER_ID = 'user-local-001';
@@ -3282,6 +3283,8 @@ interface SyncSourceResult {
   message: string;
   rejectsFile?: string;
   dryRun?: boolean;
+  /** 批次告警：行数环比骤降（疑似导出不完整），数据已发布但需人工确认 */
+  warn?: string;
 }
 
 /** 已知渠道集合：六渠道 + 标准表现有值（枚举门禁用） */
@@ -3419,8 +3422,14 @@ async function runSourceSync(
 
   // 现有标准表头（保持列顺序稳定）
   const destPath = path.resolve(process.cwd(), 'data', `${source.targetTable}.csv`);
+  // 发布前现有标准表行数（批次完整性环比基准）
+  let prevRowCount = 0;
   if (existsSync(destPath)) {
-    header = splitCsvLine(readFileSync(destPath, 'utf8').split(/\r?\n/)[0]).map((h) => h.trim());
+    const prevLines = readFileSync(destPath, 'utf8')
+      .split(/\r?\n/)
+      .filter((l) => l.trim() !== '');
+    header = splitCsvLine(prevLines[0] || '').map((h) => h.trim());
+    prevRowCount = Math.max(prevLines.length - 1, 0);
   }
 
   // 引用完整性基准：现有 members 的 member_id 集合
@@ -3582,9 +3591,19 @@ async function runSourceSync(
     writeFileSync(destPath, out.join('\n') + '\n', 'utf8');
   }
 
-  const message = dryRun
-    ? `[干跑] 接受 ${acceptedRows.length} 行，拒绝 ${rejects.length} 行（未发布）`
-    : `接受 ${acceptedRows.length} 行，拒绝 ${rejects.length} 行${rejectsFile ? '，rejects: ' + rejectsFile : ''}`;
+  // 批次完整性（架构文档 4.2 规则 5）：环比跌幅超阈值 → 告警但不阻断发布，需人工确认
+  const warn =
+    checkCompleteness({
+      prevRowCount,
+      acceptedRows: acceptedRows.length,
+      dryRun
+    }) ?? undefined;
+
+  const message =
+    (dryRun
+      ? `[干跑] 接受 ${acceptedRows.length} 行，拒绝 ${rejects.length} 行（未发布）`
+      : `接受 ${acceptedRows.length} 行，拒绝 ${rejects.length} 行${rejectsFile ? '，rejects: ' + rejectsFile : ''}`) +
+    (warn ? `；${warn}` : '');
 
   // 写入 sync_log
   const logId = uuidv4();
@@ -3613,7 +3632,8 @@ async function runSourceSync(
     rejected: rejects.length,
     message,
     rejectsFile,
-    dryRun
+    dryRun,
+    warn
   };
 }
 
