@@ -12,7 +12,12 @@ import {
   writeFileSync,
   unlinkSync
 } from 'node:fs';
-import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
+import {
+  createCipheriv,
+  createDecipheriv,
+  createHash,
+  randomBytes
+} from 'node:crypto';
 import path from 'node:path';
 import {
   query,
@@ -30,9 +35,23 @@ import {
   sanitizePii,
   screenMedicalAdCompliance,
   shutdownHarnessCore,
-  StreamPiiRedactor,
+  StreamPiiRedactor
 } from './harness-bridge.js';
-import { checkCompleteness } from './sync-quality.js';
+import {
+  DEFAULT_KNOWN_CHANNELS,
+  SYNC_TABLE_SPECS,
+  checkCompleteness,
+  mergeRows,
+  parseCsv,
+  parseCsvRecords,
+  publishCsvAtomically,
+  runWithRetry,
+  stringifyCsv,
+  stringifyCsvLine,
+  unionHeaders,
+  validateRow
+} from './sync-quality.js';
+import type { SyncMode, SyncTableName } from './sync-quality.js';
 
 /** 降级本地账户 ID（未接入任何登录体系时的统一归属账户） */
 const FALLBACK_USER_ID = 'user-local-001';
@@ -78,9 +97,7 @@ async function initDatabase() {
 
     // 旧库兼容：sessions 表补齐 agent_id 列（会话归属的智能体，用于消息持久化）
     try {
-      await db.execute(
-        `ALTER TABLE sessions ADD COLUMN agent_id TEXT`
-      );
+      await db.execute(`ALTER TABLE sessions ADD COLUMN agent_id TEXT`);
     } catch {
       // 列已存在时忽略
     }
@@ -111,6 +128,20 @@ async function initDatabase() {
       started_at TEXT NOT NULL,
       finished_at TEXT
     )`);
+
+    // 旧库兼容：同步日志补齐模式/增量统计/批次 ID（幂等迁移）
+    for (const col of [
+      'mode TEXT',
+      'rows_inserted INTEGER',
+      'rows_updated INTEGER',
+      'batch_id TEXT'
+    ]) {
+      try {
+        await db.execute(`ALTER TABLE sync_log ADD COLUMN ${col}`);
+      } catch {
+        // 列已存在时忽略
+      }
+    }
 
     await db.execute(`CREATE TABLE IF NOT EXISTS custom_models (
       id TEXT PRIMARY KEY,
@@ -185,10 +216,10 @@ async function initDatabase() {
       );
 
       if (tableExists && !hasUserIdColumn) {
-        console.log(
-          '[DB] Migrating custom_models to user-scoped schema...'
+        console.log('[DB] Migrating custom_models to user-scoped schema...');
+        await db.execute(
+          'ALTER TABLE custom_models RENAME TO custom_models_legacy'
         );
-        await db.execute('ALTER TABLE custom_models RENAME TO custom_models_legacy');
         await db.execute(`CREATE TABLE custom_models (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -213,7 +244,9 @@ async function initDatabase() {
         );
       } else if (!tableExists) {
         // 表缺失（如上次迁移中断）：按新结构直接重建
-        console.log('[DB] custom_models missing, creating user-scoped table...');
+        console.log(
+          '[DB] custom_models missing, creating user-scoped table...'
+        );
         await db.execute(`CREATE TABLE IF NOT EXISTS custom_models (
           id TEXT PRIMARY KEY,
           user_id TEXT NOT NULL,
@@ -247,14 +280,10 @@ async function initDatabase() {
     for (const table of ['sessions', 'messages']) {
       try {
         const info = await db.execute(`PRAGMA table_info(${table})`);
-        const hasUserIdColumn = info.rows.some(
-          (col) => col.name === 'user_id'
-        );
+        const hasUserIdColumn = info.rows.some((col) => col.name === 'user_id');
         if (!hasUserIdColumn) {
           console.log(`[DB] Adding user_id column to ${table}...`);
-          await db.execute(
-            `ALTER TABLE ${table} ADD COLUMN user_id TEXT`
-          );
+          await db.execute(`ALTER TABLE ${table} ADD COLUMN user_id TEXT`);
         }
         // 存量数据归入降级账户（该账户为迁移前的统一归属）
         await db.execute(
@@ -445,14 +474,19 @@ export async function updateSession(
   values.push(userId);
 
   const result = await db.execute({
-    sql: `UPDATE sessions SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
+    sql: `UPDATE sessions SET ${fields.join(
+      ', '
+    )} WHERE id = ? AND user_id = ?`,
     args: values
   });
   return result.rowsAffected > 0;
 }
 
 // 删除会话（校验归属，级联删除其消息）
-export async function deleteSession(id: string, userId: string): Promise<boolean> {
+export async function deleteSession(
+  id: string,
+  userId: string
+): Promise<boolean> {
   const result = await db.execute({
     sql: 'DELETE FROM sessions WHERE id = ? AND user_id = ?',
     args: [id, userId]
@@ -530,7 +564,9 @@ export async function updateMessage(
   values.push(userId);
 
   const result = await db.execute({
-    sql: `UPDATE messages SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
+    sql: `UPDATE messages SET ${fields.join(
+      ', '
+    )} WHERE id = ? AND user_id = ?`,
     args: values
   });
   return result.rowsAffected > 0;
@@ -550,7 +586,10 @@ export async function getMessage(
 }
 
 // 删除消息（校验归属）
-export async function deleteMessage(id: string, userId: string): Promise<boolean> {
+export async function deleteMessage(
+  id: string,
+  userId: string
+): Promise<boolean> {
   const result = await db.execute({
     sql: 'DELETE FROM messages WHERE id = ? AND user_id = ?',
     args: [id, userId]
@@ -752,7 +791,9 @@ export async function updateCustomModel(
   values.push(userId);
 
   const result = await db.execute({
-    sql: `UPDATE custom_models SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
+    sql: `UPDATE custom_models SET ${fields.join(
+      ', '
+    )} WHERE id = ? AND user_id = ?`,
     args: values
   });
   return result.rowsAffected > 0;
@@ -779,7 +820,10 @@ function deriveAvatar(name: string): { color: string; initial: string } {
 }
 
 /** 确保账户主档存在（首次访问 upsert；资料名以用户主动修改为准，不在每次请求覆盖） */
-export async function ensureUser(userId: string, fallbackName: string): Promise<DbUser> {
+export async function ensureUser(
+  userId: string,
+  fallbackName: string
+): Promise<DbUser> {
   const existing = await db.execute({
     sql: 'SELECT * FROM users WHERE id = ?',
     args: [userId]
@@ -796,10 +840,12 @@ export async function ensureUser(userId: string, fallbackName: string): Promise<
           ON CONFLICT(id) DO NOTHING`,
     args: [userId, name, color, initial, now, now]
   });
-  return (await db.execute({
-    sql: 'SELECT * FROM users WHERE id = ?',
-    args: [userId]
-  })).rows[0] as unknown as DbUser;
+  return (
+    await db.execute({
+      sql: 'SELECT * FROM users WHERE id = ?',
+      args: [userId]
+    })
+  ).rows[0] as unknown as DbUser;
 }
 
 /** 更新个人资料（写 users 主档） */
@@ -832,10 +878,12 @@ export async function updateUserProfile(
   });
   if (result.rowsAffected === 0) return undefined;
 
-  return (await db.execute({
-    sql: 'SELECT * FROM users WHERE id = ?',
-    args: [userId]
-  })).rows[0] as unknown as DbUser;
+  return (
+    await db.execute({
+      sql: 'SELECT * FROM users WHERE id = ?',
+      args: [userId]
+    })
+  ).rows[0] as unknown as DbUser;
 }
 
 // ============= 用户设置（KV）操作 =============
@@ -873,7 +921,9 @@ function mapAgentRow(row: DbCustomAgent): DbCustomAgent {
 }
 
 /** 获取指定用户的智能体列表 */
-export async function getAgentsByUser(userId: string): Promise<DbCustomAgent[]> {
+export async function getAgentsByUser(
+  userId: string
+): Promise<DbCustomAgent[]> {
   const result = await db.execute({
     sql: 'SELECT * FROM custom_agents WHERE user_id = ? ORDER BY created_at ASC',
     args: [userId]
@@ -882,7 +932,9 @@ export async function getAgentsByUser(userId: string): Promise<DbCustomAgent[]> 
 }
 
 /** 创建智能体 */
-export async function createAgent(agent: DbCustomAgent): Promise<DbCustomAgent> {
+export async function createAgent(
+  agent: DbCustomAgent
+): Promise<DbCustomAgent> {
   await db.execute({
     sql: `INSERT INTO custom_agents (id, user_id, name, description, system_prompt, icon, color, permission_mode, created_at, updated_at)
           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -909,7 +961,12 @@ export async function updateAgent(
   updates: Partial<
     Pick<
       DbCustomAgent,
-      'name' | 'description' | 'system_prompt' | 'icon' | 'color' | 'permission_mode'
+      | 'name'
+      | 'description'
+      | 'system_prompt'
+      | 'icon'
+      | 'color'
+      | 'permission_mode'
     >
   >
 ): Promise<boolean> {
@@ -949,7 +1006,9 @@ export async function updateAgent(
   values.push(userId);
 
   const result = await db.execute({
-    sql: `UPDATE custom_agents SET ${fields.join(', ')} WHERE id = ? AND user_id = ?`,
+    sql: `UPDATE custom_agents SET ${fields.join(
+      ', '
+    )} WHERE id = ? AND user_id = ?`,
     args: values
   });
   return result.rowsAffected > 0;
@@ -1662,7 +1721,9 @@ app.post('/api/custom-models/test', async (req, res) => {
     };
 
     // 有模型 ID 时发送最小补全请求（同时验证鉴权与模型可用性）；否则拉取模型列表
-    const apiUrl = `${trimmedModelId ? `${trimmedUrl}/chat/completions` : `${trimmedUrl}/models`}`;
+    const apiUrl = `${
+      trimmedModelId ? `${trimmedUrl}/chat/completions` : `${trimmedUrl}/models`
+    }`;
     const body = trimmedModelId
       ? JSON.stringify({
           model: trimmedModelId,
@@ -1682,7 +1743,9 @@ app.post('/api/custom-models/test', async (req, res) => {
       });
     } catch (err: any) {
       if (err?.name === 'TimeoutError' || err?.name === 'AbortError') {
-        return res.status(504).json({ error: '连接超时（15 秒无响应），请检查 Base URL 是否可达' });
+        return res
+          .status(504)
+          .json({ error: '连接超时（15 秒无响应），请检查 Base URL 是否可达' });
       }
       return res.status(502).json({
         error: `无法连接到 ${apiUrl}：${err?.message || String(err)}`
@@ -1699,9 +1762,9 @@ app.post('/api/custom-models/test', async (req, res) => {
         404: '接口路径或模型不存在，请检查 Base URL / 模型 ID'
       };
       return res.status(502).json({
-        error: `上游返回 ${upstream.status}${hints[upstream.status] ? `：${hints[upstream.status]}` : ''}${
-          errorText ? ` - ${errorText}` : ''
-        }`
+        error: `上游返回 ${upstream.status}${
+          hints[upstream.status] ? `：${hints[upstream.status]}` : ''
+        }${errorText ? ` - ${errorText}` : ''}`
       });
     }
 
@@ -1974,7 +2037,9 @@ app.patch('/api/messages/:messageId', async (req, res) => {
       return res.status(400).json({ error: '只能编辑用户消息' });
     }
 
-    await updateMessage(messageId, identity.userId, { content: content.trim() });
+    await updateMessage(messageId, identity.userId, {
+      content: content.trim()
+    });
 
     if (truncateAfter) {
       // 删除该消息之后的所有消息，并重置 SDK 会话使对话从此处重新开始
@@ -2182,7 +2247,9 @@ app.post('/api/chat', async (req, res) => {
         sessionId: session.id,
         historyMessages: priorHistory,
         onText: (delta) => {
-          res.write(`data: ${JSON.stringify({ type: 'text', content: delta })}\n\n`);
+          res.write(
+            `data: ${JSON.stringify({ type: 'text', content: delta })}\n\n`
+          );
         },
         onToolStart: (tool) => {
           res.write(
@@ -2634,7 +2701,11 @@ ${window}。
 
 # 数据新鲜度（必须在报告开头标注）
 - 数据截至：${freshness.dataAsOf ?? '未知'}
-- 指标校准于：${freshness.calibratedAt ?? '未记录'}${freshness.calibratedAt ? '' : '（提示：知识库尚未用真实数据校准，分析结论需注明）'}${syncNote ? `\n\n# 最近数据同步摘要\n${syncNote}` : ''}`;
+- 指标校准于：${freshness.calibratedAt ?? '未记录'}${
+    freshness.calibratedAt
+      ? ''
+      : '（提示：知识库尚未用真实数据校准，分析结论需注明）'
+  }${syncNote ? `\n\n# 最近数据同步摘要\n${syncNote}` : ''}`;
 }
 
 /** 推送报告到企业微信群机器人（markdown 消息，约 4000 字节截断） */
@@ -2693,9 +2764,7 @@ async function ensureReportAuthReady(): Promise<void> {
 /** 生成报告：调用 Agent 收集全文 → 落盘 reports/ → 可选 webhook 推送 */
 let reportGenerating = false;
 
-async function generateReport(
-  type: 'daily' | 'weekly'
-): Promise<{
+async function generateReport(type: 'daily' | 'weekly'): Promise<{
   file: string;
   content: string;
   pushed: boolean;
@@ -2759,7 +2828,9 @@ async function generateReport(
     const freshness = await getDataFreshness();
     const header = `> 自动生成于 ${new Date().toLocaleString(
       'zh-CN'
-    )} · 数据截至 ${freshness.dataAsOf ?? '未知'} · 指标校准于 ${freshness.calibratedAt ?? '未记录'}${timedOut ? '（超时截断，内容可能不完整）' : ''}\n\n`;
+    )} · 数据截至 ${freshness.dataAsOf ?? '未知'} · 指标校准于 ${
+      freshness.calibratedAt ?? '未记录'
+    }${timedOut ? '（超时截断，内容可能不完整）' : ''}\n\n`;
     const content = header + sanitizedReport + '\n';
     mkdirSync(REPORTS_DIR, { recursive: true });
     const file = `${label}-${dayKey()}.md`;
@@ -2772,11 +2843,7 @@ async function generateReport(
     if (!webhookUrl) {
       return { file, content, pushed: false, truncated: timedOut };
     }
-    const push = await pushReportToWebhook(
-      webhookUrl,
-      label,
-      sanitizedReport
-    );
+    const push = await pushReportToWebhook(webhookUrl, label, sanitizedReport);
     return {
       file,
       content,
@@ -2818,7 +2885,9 @@ async function runScheduledReportsOnce(): Promise<void> {
         );
         console.log('[Report Scheduler] 触发日报生成');
         const r = await generateReport('daily');
-        console.log(`[Report Scheduler] 日报完成: ${r.file} pushed=${r.pushed}`);
+        console.log(
+          `[Report Scheduler] 日报完成: ${r.file} pushed=${r.pushed}`
+        );
       }
     }
 
@@ -2835,8 +2904,7 @@ async function runScheduledReportsOnce(): Promise<void> {
       const lastRaw = await getReportSetting(REPORT_KEY_LAST_WEEKLY);
       const lastDate = lastRaw ? new Date(lastRaw) : null;
       const farEnough =
-        !lastDate ||
-        now.getTime() - lastDate.getTime() >= 6 * 24 * 3600 * 1000;
+        !lastDate || now.getTime() - lastDate.getTime() >= 6 * 24 * 3600 * 1000;
       if (farEnough) {
         await upsertUserSetting(
           FALLBACK_USER_ID,
@@ -2845,7 +2913,9 @@ async function runScheduledReportsOnce(): Promise<void> {
         );
         console.log('[Report Scheduler] 触发周报生成');
         const r = await generateReport('weekly');
-        console.log(`[Report Scheduler] 周报完成: ${r.file} pushed=${r.pushed}`);
+        console.log(
+          `[Report Scheduler] 周报完成: ${r.file} pushed=${r.pushed}`
+        );
       }
     }
   } catch (error: any) {
@@ -2878,7 +2948,10 @@ interface IngestResultItem {
 }
 
 /** 校验 data/inbox/*.csv 并移动到 data/（覆盖前自动备份到 data/backup/） */
-function ingestInbox(): { moved: IngestResultItem[]; errors: IngestResultItem[] } {
+function ingestInbox(): {
+  moved: IngestResultItem[];
+  errors: IngestResultItem[];
+} {
   const moved: IngestResultItem[] = [];
   const errors: IngestResultItem[] = [];
   if (!existsSync(DATA_INBOX_DIR)) {
@@ -2912,7 +2985,7 @@ function ingestInbox(): { moved: IngestResultItem[]; errors: IngestResultItem[] 
         errors.push({
           file,
           message:
-          '无法识别数据类型，请让文件名包含 members / orders / channels / campaigns'
+            '无法识别数据类型，请让文件名包含 members / orders / channels / campaigns'
         });
         continue;
       }
@@ -2929,7 +3002,8 @@ function ingestInbox(): { moved: IngestResultItem[]; errors: IngestResultItem[] 
       const dest = path.resolve(process.cwd(), 'data', `${target}.csv`);
       if (existsSync(dest)) {
         const now = new Date();
-        const ts = dayKey(now) + '-' + pad2(now.getHours()) + pad2(now.getMinutes());
+        const ts =
+          dayKey(now) + '-' + pad2(now.getHours()) + pad2(now.getMinutes());
         copyFileSync(dest, path.join(DATA_BACKUP_DIR, `${target}-${ts}.csv`));
       }
       renameSync(path.join(DATA_INBOX_DIR, file), dest);
@@ -3002,7 +3076,9 @@ app.get('/api/sessions/:sessionId/export', async (req, res) => {
     const lines: string[] = [
       `# ${session.title}`,
       '',
-      `> 导出自 medical-aesthetics-agent · ${new Date().toLocaleString('zh-CN')} · 共 ${messages.length} 条消息`,
+      `> 导出自 medical-aesthetics-agent · ${new Date().toLocaleString(
+        'zh-CN'
+      )} · 共 ${messages.length} 条消息`,
       ''
     ];
     for (const m of messages) {
@@ -3034,7 +3110,6 @@ app.post('/api/data/ingest', async (_req, res) => {
     res.status(500).json({ error: error?.message || '数据导入失败' });
   }
 });
-
 
 // ============= 阶段 3：安全加固（api_key 加密 / 数据库备份）+ MCP 数据工具 =============
 
@@ -3154,9 +3229,15 @@ async function runStartupMaintenance(): Promise<void> {
 }
 
 /** MCP 数据工具服务器（stdio）：为 Agent 提供结构化查询工具；Vercel Serverless 下不启用 */
-function buildMcpServers(): Record<string, { command: string; args: string[] }> | undefined {
+function buildMcpServers():
+  | Record<string, { command: string; args: string[] }>
+  | undefined {
   if (process.env.VERCEL) return undefined;
-  const serverPath = path.resolve(process.cwd(), 'mcp', 'data-tools-server.mjs');
+  const serverPath = path.resolve(
+    process.cwd(),
+    'mcp',
+    'data-tools-server.mjs'
+  );
   if (!existsSync(serverPath)) return undefined;
   return {
     'medical-data-tools': {
@@ -3166,108 +3247,35 @@ function buildMcpServers(): Record<string, { command: string; args: string[] }> 
   };
 }
 
+// ============= 数据同步引擎（landing → 映射 → 归一 → 门禁 → upsert 合并 → 原子发布） =============
 
-// ============= 阶段 B：数据同步引擎（landing → 标准化 → 质量门禁 → 发布） =============
-
-/** 同步源注册表：真实 CRM/HIS API 连接器就绪后在此追加（把文件读取换成 API 拉取） */
+/** 同步源注册表：真实 CRM/HIS API 连接器就绪后在此追加（把文件读取换成 API 拉取）。
+ *  顺序遵循依赖拓扑：members 先于 orders（orders.member_id 引用完整性）。 */
 const SYNC_SOURCES: Array<{
   id: string;
   label: string;
-  targetTable: 'members' | 'orders' | 'channels' | 'campaigns';
+  targetTable: SyncTableName;
   landingDir: string;
   /** 源字段 → 标准字段重命名映射（未命中的字段原样保留） */
   mapping: Record<string, string>;
+  /** 发布模式，缺省取 SYNC_TABLE_SPECS[targetTable].mode（upsert 增量） */
+  mode?: SyncMode;
 }> = [
-  {
-    id: 'crm-orders-file',
-    label: 'CRM 订单（文件投放）',
-    targetTable: 'orders',
-    landingDir: path.resolve(process.cwd(), 'data', 'landing', 'crm'),
-    mapping: {}
-  },
   {
     id: 'crm-members-file',
     label: 'CRM 会员（文件投放）',
     targetTable: 'members',
     landingDir: path.resolve(process.cwd(), 'data', 'landing', 'crm-members'),
     mapping: {}
+  },
+  {
+    id: 'crm-orders-file',
+    label: 'CRM 订单（文件投放）',
+    targetTable: 'orders',
+    landingDir: path.resolve(process.cwd(), 'data', 'landing', 'crm'),
+    mapping: {}
   }
 ];
-
-/** 渠道别名归一（锚定 channel-playbook 六渠道；未识别值进 rejects） */
-const CHANNEL_ALIASES: Record<string, string> = {
-  新美大: '美团',
-  dp: '大众点评',
-  dianping: '大众点评',
-  dy: '抖音',
-  xhs: '小红书',
-  bd: '百度',
-  转介绍: '老客转介绍'
-};
-
-/** 各表规格（必需字段/数值字段/日期字段，与 DATA-ONBOARDING.md 一致） */
-const SYNC_TABLE_SPECS: Record<
-  string,
-  { required: string[]; numeric: string[]; dateCol: string }
-> = {
-  members: {
-    required: ['member_id', 'last_visit_date', 'total_spend'],
-    numeric: ['total_spend', 'visit_count'],
-    dateCol: 'last_visit_date'
-  },
-  orders: {
-    required: ['order_id', 'member_id', 'order_date', 'amount'],
-    numeric: ['amount', 'cost'],
-    dateCol: 'order_date'
-  },
-  channels: {
-    required: ['channel', 'period', 'spend', 'leads'],
-    numeric: ['spend', 'leads', 'arrivals', 'deals'],
-    dateCol: 'period'
-  },
-  campaigns: {
-    required: ['campaign_id', 'channel', 'start_date', 'spend'],
-    numeric: ['spend'],
-    dateCol: 'start_date'
-  }
-};
-
-/** 轻量 CSV 行切分（示例数据不含引号内逗号；复杂清洗走 pandas） */
-function splitCsvLine(line: string): string[] {
-  return line.split(',');
-}
-
-function normDate(v: string): string | null {
-  const s = (v || '').trim();
-  if (!s) return null;
-  let m = /^(\d{4})[-/年](\d{1,2})[-/月](\d{1,2})/.exec(s);
-  if (m) return `${m[1]}-${pad2(Number(m[2]))}-${pad2(Number(m[3]))}`;
-  m = /^(\d{4})(\d{2})(\d{2})$/.exec(s);
-  if (m) return `${m[1]}-${m[2]}-${m[3]}`;
-  return null;
-}
-
-function normPeriod(v: string): string | null {
-  const s = (v || '').trim();
-  let m = /^(\d{4})[-/年](\d{1,2})/.exec(s);
-  if (m) return `${m[1]}-${pad2(Number(m[2]))}`;
-  m = /^(\d{4})(\d{2})$/.exec(s);
-  if (m) return `${m[1]}-${m[2]}`;
-  return null;
-}
-
-function normNumber(v: string): number | null {
-  const s = (v || '').replace(/[¥￥,\s元]/g, '');
-  if (!s) return null;
-  const n = Number(s);
-  return Number.isFinite(n) ? n : null;
-}
-
-function normChannel(v: string): string | null {
-  const s = (v || '').trim();
-  if (!s) return null;
-  return CHANNEL_ALIASES[s] || s;
-}
 
 interface SyncReject {
   line: number;
@@ -3279,9 +3287,13 @@ interface SyncSourceResult {
   source: string;
   targetTable: string;
   status: 'success' | 'partial' | 'failed' | 'skipped';
+  mode: SyncMode;
+  batchId: string;
   rowsIn: number;
   accepted: number;
   rejected: number;
+  rowsInserted: number;
+  rowsUpdated: number;
   message: string;
   rejectsFile?: string;
   dryRun?: boolean;
@@ -3291,17 +3303,23 @@ interface SyncSourceResult {
 
 /** 已知渠道集合：六渠道 + 标准表现有值（枚举门禁用） */
 function loadKnownChannels(): Set<string> {
-  const known = new Set(['抖音', '小红书', '美团', '大众点评', '百度', '老客转介绍']);
-  for (const table of ['channels.csv', 'members.csv']) {
+  const known = new Set(DEFAULT_KNOWN_CHANNELS);
+  for (const [table, col] of [
+    ['channels.csv', 'channel'],
+    ['members.csv', 'source_channel']
+  ] as const) {
     const p = path.resolve(process.cwd(), 'data', table);
     if (!existsSync(p)) continue;
-    const lines = readFileSync(p, 'utf8').trim().split(/\r?\n/);
-    const h = lines[0].split(',').map((x) => x.trim());
-    const idx = h.indexOf(table === 'channels.csv' ? 'channel' : 'source_channel');
-    if (idx < 0) continue;
-    for (const l of lines.slice(1)) {
-      const v = (l.split(',')[idx] || '').trim();
-      if (v) known.add(v);
+    try {
+      const { header, rows } = parseCsvRecords(readFileSync(p, 'utf8'));
+      const idx = header.indexOf(col);
+      if (idx < 0) continue;
+      for (const r of rows) {
+        const v = (r.cells[idx] || '').trim();
+        if (v) known.add(v);
+      }
+    } catch {
+      /* 现有表解析异常时保留基准枚举，不阻断同步 */
     }
   }
   return known;
@@ -3317,8 +3335,14 @@ function loadKnownCategories(): Set<string> | null {
       'project-catalog.json'
     );
     if (!existsSync(p)) return null;
-    const catalog = JSON.parse(readFileSync(p, 'utf8'));
-    return new Set((catalog.categories || []).map((c: any) => c.category));
+    const catalog = JSON.parse(readFileSync(p, 'utf8')) as {
+      categories?: Array<{ category?: string }>;
+    };
+    return new Set(
+      (catalog.categories || [])
+        .map((c) => c.category)
+        .filter((x): x is string => Boolean(x))
+    );
   } catch {
     return null;
   }
@@ -3333,11 +3357,11 @@ async function getDataFreshness(): Promise<{
   try {
     const p = path.resolve(process.cwd(), 'data', 'orders.csv');
     if (existsSync(p)) {
-      const lines = readFileSync(p, 'utf8').trim().split(/\r?\n/);
-      const idx = (lines[0] || '').split(',').indexOf('order_date');
+      const { header, rows } = parseCsvRecords(readFileSync(p, 'utf8'));
+      const idx = header.indexOf('order_date');
       if (idx >= 0) {
-        for (const l of lines.slice(1)) {
-          const v = (l.split(',')[idx] || '').trim();
+        for (const r of rows) {
+          const v = (r.cells[idx] || '').trim();
           if (v > (dataAsOf || '')) dataAsOf = v;
         }
       }
@@ -3354,7 +3378,8 @@ async function getDataFreshness(): Promise<{
       'project-catalog.json'
     );
     if (existsSync(p)) {
-      const cal = JSON.parse(readFileSync(p, 'utf8'))?.calibration?.last_calibrated;
+      const cal = JSON.parse(readFileSync(p, 'utf8'))?.calibration
+        ?.last_calibrated;
       if (cal) calibratedAt = String(cal);
     }
   } catch {
@@ -3363,14 +3388,16 @@ async function getDataFreshness(): Promise<{
   return { dataAsOf, calibratedAt };
 }
 
-/** 报告用：最近 24h 同步摘要（无同步返回 null） */
+/** 报告用：最近 24h 同步摘要（无同步返回 null）；started_at 为 ISO 字符串，比较值必须同为 ISO */
 async function getRecentSyncNote(): Promise<string | null> {
   try {
-    const result = await db.execute(
-      `SELECT source, status, rows_accepted, rows_rejected, started_at
-       FROM sync_log WHERE started_at >= datetime('now', '-1 day')
-       ORDER BY started_at DESC LIMIT 5`
-    );
+    const since = new Date(Date.now() - 86400e3).toISOString();
+    const result = await db.execute({
+      sql: `SELECT source, status, rows_accepted, rows_rejected, started_at
+       FROM sync_log WHERE started_at >= ?
+       ORDER BY started_at DESC LIMIT 5`,
+      args: [since]
+    });
     const rows = result.rows as unknown as Array<{
       source: string;
       status: string;
@@ -3382,7 +3409,7 @@ async function getRecentSyncNote(): Promise<string | null> {
     return rows
       .map(
         (r) =>
-          `- ${r.started_at} ${r.source}：新增 ${r.rows_accepted} 行，拒绝 ${r.rows_rejected} 行（${r.status}）`
+          `- ${r.started_at} ${r.source}：接受 ${r.rows_accepted} 行，拒绝 ${r.rows_rejected} 行（${r.status}）`
       )
       .join('\n');
   } catch {
@@ -3390,175 +3417,179 @@ async function getRecentSyncNote(): Promise<string | null> {
   }
 }
 
-/** 单源同步：landing → 映射 → 归一 → 质量门禁 →（dryRun 跳过发布）备份+覆写 */
+/** sync_log 写入（失败不掩盖同步结果，仅记录告警） */
+async function writeSyncLog(entry: {
+  batchId: string;
+  source: string;
+  status: SyncSourceResult['status'];
+  mode: SyncMode;
+  rowsIn: number;
+  rowsAccepted: number;
+  rowsRejected: number;
+  rowsInserted: number;
+  rowsUpdated: number;
+  message: string;
+  startedAt: string;
+}): Promise<void> {
+  try {
+    await db.execute({
+      sql: `INSERT INTO sync_log
+        (id, source, status, mode, batch_id, rows_in, rows_accepted, rows_rejected, rows_inserted, rows_updated, message, started_at, finished_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      args: [
+        uuidv4(),
+        entry.source,
+        entry.status,
+        entry.mode,
+        entry.batchId,
+        entry.rowsIn,
+        entry.rowsAccepted,
+        entry.rowsRejected,
+        entry.rowsInserted,
+        entry.rowsUpdated,
+        entry.message,
+        entry.startedAt,
+        new Date().toISOString()
+      ]
+    });
+  } catch (error) {
+    console.error('[Sync] 写入 sync_log 失败:', error);
+  }
+}
+
+/**
+ * 单源同步编排器：读取 landing → 映射 → 复用 sync-quality 归一/门禁 →
+ * upsert 合并或 replace 全量 →（dryRun 跳过）原子发布 → sync_log。
+ */
 async function runSourceSync(
   source: (typeof SYNC_SOURCES)[number],
   dryRun: boolean
 ): Promise<SyncSourceResult> {
   const startedAt = new Date().toISOString();
+  const batchId = uuidv4();
   const spec = SYNC_TABLE_SPECS[source.targetTable];
+  const mode: SyncMode = source.mode ?? spec.mode;
   const rejects: SyncReject[] = [];
   const acceptedRows: Record<string, string>[] = [];
-  let header: string[] = [];
   let rowsIn = 0;
+  let rowsInserted = 0;
+  let rowsUpdated = 0;
 
-  const skip = (status: SyncSourceResult['status'], message: string): SyncSourceResult => ({
-    source: source.id,
-    targetTable: source.targetTable,
-    status,
-    rowsIn,
-    accepted: acceptedRows.length,
-    rejected: rejects.length,
-    message
-  });
+  const finish = async (
+    status: SyncSourceResult['status'],
+    message: string,
+    extras: { warn?: string; rejectsFile?: string } = {}
+  ): Promise<SyncSourceResult> => {
+    await writeSyncLog({
+      batchId,
+      source: source.id,
+      status,
+      mode,
+      rowsIn,
+      rowsAccepted: acceptedRows.length,
+      rowsRejected: rejects.length,
+      rowsInserted,
+      rowsUpdated,
+      message,
+      startedAt
+    });
+    return {
+      source: source.id,
+      targetTable: source.targetTable,
+      status,
+      mode,
+      batchId,
+      rowsIn,
+      accepted: acceptedRows.length,
+      rejected: rejects.length,
+      rowsInserted,
+      rowsUpdated,
+      message,
+      rejectsFile: extras.rejectsFile,
+      dryRun,
+      warn: extras.warn
+    };
+  };
 
   if (!existsSync(source.landingDir)) {
-    return skip('skipped', `landing 目录不存在: ${source.landingDir}`);
+    return await finish('skipped', `landing 目录不存在: ${source.landingDir}`);
   }
-  const files = readdirSync(source.landingDir).filter((f) =>
-    f.toLowerCase().endsWith('.csv')
-  );
+  const files = readdirSync(source.landingDir)
+    .filter((f) => f.toLowerCase().endsWith('.csv'))
+    .sort();
   if (files.length === 0) {
-    return skip('skipped', 'landing 目录中没有 CSV 文件');
+    return await finish('skipped', 'landing 目录中没有 CSV 文件');
   }
 
-  // 现有标准表头（保持列顺序稳定）
-  const destPath = path.resolve(process.cwd(), 'data', `${source.targetTable}.csv`);
-  // 发布前现有标准表行数（批次完整性环比基准）
-  let prevRowCount = 0;
+  // 现有标准表：表头与历史行（列顺序、历史行保留）
+  const destPath = path.resolve(
+    process.cwd(),
+    'data',
+    `${source.targetTable}.csv`
+  );
+  const backupDir = path.resolve(process.cwd(), 'data', 'backup');
+  let destHeader: string[] = [];
+  let existingRows: Record<string, string>[] = [];
   if (existsSync(destPath)) {
-    const prevLines = readFileSync(destPath, 'utf8')
-      .split(/\r?\n/)
-      .filter((l) => l.trim() !== '');
-    header = splitCsvLine(prevLines[0] || '').map((h) => h.trim());
-    prevRowCount = Math.max(prevLines.length - 1, 0);
+    const parsed = parseCsvRecords(readFileSync(destPath, 'utf8'));
+    destHeader = parsed.header;
+    existingRows = parsed.rows.map((r) => {
+      const row: Record<string, string> = {};
+      parsed.header.forEach((h, idx) => {
+        row[h] = r.cells[idx] ?? '';
+      });
+      return row;
+    });
   }
+  const prevRowCount = existingRows.length;
 
   // 引用完整性基准：现有 members 的 member_id 集合
-  let memberIds = new Set<string>();
+  const memberIds = new Set<string>();
   const membersPath = path.resolve(process.cwd(), 'data', 'members.csv');
   if (existsSync(membersPath)) {
-    const lines = readFileSync(membersPath, 'utf8').trim().split(/\r?\n/);
-    const idx = lines[0].split(',').indexOf('member_id');
-    if (idx >= 0) {
-      memberIds = new Set(
-        lines.slice(1).map((l) => (l.split(',')[idx] || '').trim())
-      );
+    for (const row of parseCsv(readFileSync(membersPath, 'utf8'))) {
+      if (row.member_id) memberIds.add(row.member_id);
     }
   }
   const knownChannels = loadKnownChannels();
   const knownCategories = loadKnownCategories();
 
   for (const file of files) {
-    const lines = readFileSync(path.join(source.landingDir, file), 'utf8')
-      .trim()
-      .split(/\r?\n/)
-      .filter((l) => l.trim());
-    if (lines.length === 0) continue;
-    const srcHeader = splitCsvLine(lines[0]).map((h) => {
-      const key = h.trim();
-      return source.mapping[key] || key;
-    });
-
-    for (let i = 1; i < lines.length; i++) {
+    const parsed = parseCsvRecords(
+      readFileSync(path.join(source.landingDir, file), 'utf8')
+    );
+    if (!parsed.header.length) continue;
+    const srcHeader = parsed.header.map((h) => source.mapping[h] || h);
+    for (const rec of parsed.rows) {
       rowsIn++;
-      const cells = splitCsvLine(lines[i]);
       const row: Record<string, string> = {};
       srcHeader.forEach((h, j) => {
-        row[h] = (cells[j] ?? '').trim();
+        row[h] = rec.cells[j] ?? '';
       });
-
-      // —— 归一化 + 质量门禁（逐行，返回首个失败原因） ——
-      const fail = (reason: string) => {
-        rejects.push({ line: i + 1, reason, raw: lines[i] });
-      };
-
-      // 必需字段非空
-      const missing = spec.required.filter((k) => !row[k]);
-      if (missing.length) {
-        fail(`缺少必需字段: ${missing.join(', ')}`);
-        continue;
+      const result = validateRow(row, {
+        spec,
+        knownChannels,
+        knownCategories,
+        memberIds
+      });
+      if (!result.ok) {
+        rejects.push({
+          line: rec.line,
+          reason: result.reason,
+          raw: stringifyCsvLine(rec.cells)
+        });
+      } else {
+        acceptedRows.push(result.value);
       }
-      // 日期归一
-      const nd = normDate(row[spec.dateCol]);
-      if (!nd) {
-        fail(`日期格式无法识别: ${spec.dateCol}=${row[spec.dateCol]}`);
-        continue;
-      }
-      row[spec.dateCol] = nd;
-      if (row.period !== undefined && row.period) {
-        const np = normPeriod(row.period);
-        if (!np) {
-          fail(`period 格式无法识别: ${row.period}`);
-          continue;
-        }
-        row.period = np;
-      }
-      // 数值字段归一
-      let numericFail = false;
-      for (const nf of spec.numeric) {
-        if (row[nf] !== undefined && row[nf] !== '') {
-          const n = normNumber(row[nf]);
-          if (n === null) {
-            fail(`数值字段无法解析: ${nf}=${row[nf]}`);
-            numericFail = true;
-            break;
-          }
-          row[nf] = String(n);
-        }
-      }
-      if (numericFail) continue;
-      // 值域：毛利非负
-      if (source.targetTable === 'orders' && row.cost !== '' && row.amount !== '') {
-        if (Number(row.cost) > Number(row.amount)) {
-          fail(`值域错误: cost(${row.cost}) > amount(${row.amount})`);
-          continue;
-        }
-      }
-      // 渠道枚举
-      if (row.channel !== undefined) {
-        const c = normChannel(row.channel);
-        if (!c) {
-          fail('channel 为空');
-          continue;
-        }
-        if (!knownChannels.has(c)) {
-          fail(`未识别渠道（请先在知识库确认口径）: ${c}`);
-          continue;
-        }
-        row.channel = c;
-      }
-      // 项目品类枚举
-      if (knownCategories && row.project_category !== undefined) {
-        if (!knownCategories.has(row.project_category)) {
-          fail(`未识别项目品类: ${row.project_category}`);
-          continue;
-        }
-      }
-      // 引用完整性（orders.member_id 必须存在于 members）
-      if (source.targetTable === 'orders' && !memberIds.has(row.member_id)) {
-        fail(`member_id 不存在于会员表: ${row.member_id}`);
-        continue;
-      }
-
-      // 补齐表头中尚未出现的字段
-      for (const k of Object.keys(row)) {
-        if (header.length && !header.includes(k)) continue; // 已有表头：忽略未知列
-      }
-      acceptedRows.push(row);
     }
-  }
-
-  if (acceptedRows.length > 0 && !header.length) {
-    header = Object.keys(acceptedRows[0]);
   }
 
   const status: SyncSourceResult['status'] =
     rejects.length === 0
       ? 'success'
       : acceptedRows.length > 0
-        ? 'partial'
-        : 'failed';
+      ? 'partial'
+      : 'failed';
 
   let rejectsFile: string | undefined;
   if (rejects.length > 0) {
@@ -3566,80 +3597,66 @@ async function runSourceSync(
     mkdirSync(dir, { recursive: true });
     rejectsFile = path.join(
       dir,
-      `${source.id}-${dayKey()}-${pad2(new Date().getHours())}${pad2(new Date().getMinutes())}.csv`
+      `${source.id}-${dayKey()}-${pad2(new Date().getHours())}${pad2(
+        new Date().getMinutes()
+      )}-${batchId.slice(0, 8)}.csv`
     );
-    const out = ['line,reason,raw', ...rejects.map((r) => `${r.line},"${r.reason.replace(/"/g, '""')}","${r.raw.replace(/"/g, '""')}"`)];
-    writeFileSync(rejectsFile, out.join('\n') + '\n', 'utf8');
+    writeFileSync(
+      rejectsFile,
+      stringifyCsv(
+        ['line', 'reason', 'raw'],
+        rejects.map((r) => [String(r.line), r.reason, r.raw])
+      ),
+      'utf8'
+    );
   }
 
-  // —— 发布（dryRun 跳过）：备份现有文件后覆写为同步结果 ——
-  if (!dryRun && acceptedRows.length > 0) {
-    mkdirSync(path.dirname(destPath), { recursive: true });
-    if (existsSync(destPath)) {
-      const ts =
-        dayKey() + '-' + pad2(new Date().getHours()) + pad2(new Date().getMinutes());
-      const backupDir = path.resolve(process.cwd(), 'data', 'backup');
-      mkdirSync(backupDir, { recursive: true });
-      copyFileSync(
-        destPath,
-        path.join(backupDir, `${source.targetTable}-sync-${ts}.csv`)
-      );
-    }
-    const outHeader = header.length ? header : Object.keys(acceptedRows[0]);
-    const out = [outHeader.join(',')];
-    for (const row of acceptedRows) {
-      out.push(outHeader.map((h) => row[h] ?? '').join(','));
-    }
-    writeFileSync(destPath, out.join('\n') + '\n', 'utf8');
+  // —— 合并与发布（全拒不触碰目标表；dryRun 跳过发布） ——
+  let finalRows = acceptedRows;
+  if (mode === 'upsert') {
+    const merged = mergeRows(
+      existingRows,
+      acceptedRows,
+      spec.naturalKey,
+      destHeader
+    );
+    finalRows = merged.rows;
+    rowsInserted = merged.inserted;
+    rowsUpdated = merged.updated;
+  } else {
+    rowsInserted = acceptedRows.length;
+  }
+  const outHeader = unionHeaders(destHeader, existingRows, finalRows);
+
+  if (!dryRun && acceptedRows.length > 0 && finalRows.length > 0) {
+    publishCsvAtomically(destPath, outHeader, finalRows, backupDir);
   }
 
-  // 批次完整性（架构文档 4.2 规则 5）：环比跌幅超阈值 → 告警但不阻断发布，需人工确认
+  // 批次完整性（架构文档 4.2 规则 5）：upsert 按合并后总行数对比，避免增量误报
   const warn =
     checkCompleteness({
       prevRowCount,
-      acceptedRows: acceptedRows.length,
-      dryRun
+      acceptedRows: finalRows.length,
+      dryRun,
+      mode
     }) ?? undefined;
 
+  const modeSummary =
+    mode === 'upsert'
+      ? `新增 ${rowsInserted} / 覆盖 ${rowsUpdated}`
+      : '全量替换';
   const message =
     (dryRun
-      ? `[干跑] 接受 ${acceptedRows.length} 行，拒绝 ${rejects.length} 行（未发布）`
-      : `接受 ${acceptedRows.length} 行，拒绝 ${rejects.length} 行${rejectsFile ? '，rejects: ' + rejectsFile : ''}`) +
+      ? `[干跑] 接受 ${acceptedRows.length} 行（${modeSummary}），拒绝 ${rejects.length} 行（未发布）`
+      : `接受 ${acceptedRows.length} 行（${modeSummary}），拒绝 ${
+          rejects.length
+        } 行${rejectsFile ? '，rejects: ' + rejectsFile : ''}`) +
     (warn ? `；${warn}` : '');
 
-  // 写入 sync_log
-  const logId = uuidv4();
-  await db.execute({
-    sql: `INSERT INTO sync_log (id, source, status, rows_in, rows_accepted, rows_rejected, message, started_at, finished_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    args: [
-      logId,
-      source.id,
-      status,
-      rowsIn,
-      acceptedRows.length,
-      rejects.length,
-      message,
-      startedAt,
-      new Date().toISOString()
-    ]
-  });
-
-  return {
-    source: source.id,
-    targetTable: source.targetTable,
-    status,
-    rowsIn,
-    accepted: acceptedRows.length,
-    rejected: rejects.length,
-    message,
-    rejectsFile,
-    dryRun,
-    warn
-  };
+  return await finish(status, message, { rejectsFile, warn });
 }
 
-/** 手动触发同步（source 缺省则跑全部源；dryRun=true 只校验不发布） */
+/** 手动触发同步（source 缺省则按依赖拓扑跑全部源；dryRun=true 只校验不发布） */
 app.post('/api/sync/run', async (req, res) => {
   try {
     const { source, dryRun } = req.body || {};
@@ -3651,17 +3668,40 @@ app.post('/api/sync/run', async (req, res) => {
     }
     const results: SyncSourceResult[] = [];
     for (const s of targets) {
+      const batchId = uuidv4();
+      const mode = s.mode ?? SYNC_TABLE_SPECS[s.targetTable].mode;
+      const startedAt = new Date().toISOString();
       try {
-        results.push(await runSourceSync(s, Boolean(dryRun)));
+        results.push(
+          await runWithRetry(() => runSourceSync(s, Boolean(dryRun)), 1)
+        );
       } catch (error: any) {
+        const message = `${error?.message || '同步异常'}（重试 1 次后仍失败）`;
+        await writeSyncLog({
+          batchId,
+          source: s.id,
+          status: 'failed',
+          mode,
+          rowsIn: 0,
+          rowsAccepted: 0,
+          rowsRejected: 0,
+          rowsInserted: 0,
+          rowsUpdated: 0,
+          message,
+          startedAt
+        });
         results.push({
           source: s.id,
           targetTable: s.targetTable,
           status: 'failed',
+          mode,
+          batchId,
           rowsIn: 0,
           accepted: 0,
           rejected: 0,
-          message: error?.message || '同步异常'
+          rowsInserted: 0,
+          rowsUpdated: 0,
+          message
         });
       }
     }
@@ -3679,6 +3719,8 @@ app.get('/api/sync/sources', (_req, res) => {
       id: s.id,
       label: s.label,
       targetTable: s.targetTable,
+      mode: s.mode ?? SYNC_TABLE_SPECS[s.targetTable].mode,
+      naturalKey: SYNC_TABLE_SPECS[s.targetTable].naturalKey,
       landingReady: existsSync(s.landingDir)
     }))
   });
@@ -3705,7 +3747,6 @@ app.post('/api/compliance/screen', (req, res) => {
   }
   res.json(screenMedicalAdCompliance(text));
 });
-
 
 // ============= 前端静态资源托管（单二进制部署） =============
 // 部署时将 Vite 构建产物 dist/ 与二进制放在同级目录，由本服务直接托管；

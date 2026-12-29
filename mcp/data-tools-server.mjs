@@ -7,12 +7,12 @@
  * 协议：MCP stdio（newline-delimited JSON-RPC 2.0），无第三方依赖。
  * 工具：data_summary / query_members / query_orders / query_channels / query_campaigns
  *
- * 注意：轻量 CSV 解析按逗号直切（示例数据不含引号包裹的逗号）；
- * 真实业务数据含引号/换行时，先走「报告与自动化 → 数据接入」校验归一后再用。
+ * CSV 解析复用 server/csv.mjs 状态机实现（支持引号内逗号/换行/双引号转义）。
  */
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseCsv } from '../server/csv.mjs';
 
 const DATA_DIR = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
@@ -26,24 +26,6 @@ const FILES = {
   channels: 'channels.csv',
   campaigns: 'campaigns.csv'
 };
-
-/** 轻量 CSV 解析 */
-function parseCsv(text) {
-  const lines = text.trim().split(/\r?\n/);
-  if (lines.length === 0) return [];
-  const header = lines[0].split(',').map((h) => h.trim());
-  return lines
-    .slice(1)
-    .filter((l) => l.trim())
-    .map((line) => {
-      const cells = line.split(',');
-      const row = {};
-      header.forEach((h, i) => {
-        row[h] = (cells[i] ?? '').trim();
-      });
-      return row;
-    });
-}
 
 function loadTable(name) {
   const file = FILES[name];
