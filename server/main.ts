@@ -27,6 +27,7 @@ import {
   initHarnessCore,
   runCustomModelWithHarness,
   sanitizeAssistantOutput,
+  sanitizePii,
   screenMedicalAdCompliance,
   shutdownHarnessCore,
   StreamPiiRedactor,
@@ -2457,8 +2458,9 @@ app.post('/api/chat', async (req, res) => {
         if (tool) {
           tool.status = isError ? 'error' : 'completed';
           tool.isError = isError;
-          tool.result =
-            typeof content === 'string' ? content : JSON.stringify(content);
+          tool.result = sanitizePii(
+            typeof content === 'string' ? content : JSON.stringify(content)
+          );
           res.write(
             `data: ${JSON.stringify({
               type: 'tool_result',

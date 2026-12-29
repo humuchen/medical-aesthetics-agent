@@ -173,6 +173,13 @@ export function sanitizeAssistantOutput(text: string): string {
   return redactOutput(text);
 }
 
+/** 工具结果/外部数据的 PII 掩码（手机号、身份证、银行卡、邮箱、API Key、内网 IP）。
+ * 与 sanitizeAssistantOutput 区别：不依赖护栏策略开关，工具结果链路默认全量脱敏。 */
+export function sanitizePii(text: string): string {
+  initHarnessCore();
+  return redactPII(text);
+}
+
 export interface ComplianceLexiconHit {
   term: string;
   severity: 'high' | 'medium' | 'low';
@@ -341,14 +348,16 @@ export async function runCustomModelWithHarness(
       });
     } else if (e.type === 'tool:result' || e.type === 'tool:deduped') {
       const existing = toolCalls.find((t) => t.id === e.call.id);
+      // 工具结果 PII 脱敏：SSE 流式与落库均用掩码文本
+      const safeResult = e.result != null ? sanitizePii(String(e.result)) : undefined;
       if (existing) {
         existing.status = e.errored ? 'error' : 'completed';
         existing.isError = e.errored;
-        existing.result = e.result;
+        existing.result = safeResult;
       }
       opts.onToolResult({
         toolId: e.call.id,
-        content: e.result,
+        content: safeResult ?? '',
         isError: e.errored,
       });
     } else if (e.type === 'run:cost') {
