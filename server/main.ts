@@ -22,6 +22,14 @@ import {
   CanUseTool
 } from '@tencent-ai/agent-sdk';
 import { v4 as uuidv4 } from 'uuid';
+import {
+  guardUserInput,
+  initHarnessCore,
+  runCustomModelWithHarness,
+  sanitizeAssistantOutput,
+  screenMedicalAdCompliance,
+  shutdownHarnessCore,
+} from './harness-bridge.js';
 
 /** 降级本地账户 ID（未接入任何登录体系时的统一归属账户） */
 const FALLBACK_USER_ID = 'user-local-001';
@@ -2041,6 +2049,15 @@ app.post('/api/chat', async (req, res) => {
     return res.status(400).json({ error: '消息不能为空' });
   }
 
+  // @agent-harness/core 输入护栏：拦截密钥泄露、超长输入与提示词注入
+  const inputCheck = guardUserInput(String(message));
+  if (!inputCheck.ok) {
+    console.warn(`[Guardrail] 输入拦截: ${inputCheck.reason}`);
+    return res.status(400).json({
+      error: `安全护栏已拦截该请求: ${inputCheck.reason || '输入不合规'}`
+    });
+  }
+
   // 解析登录身份（会话与消息均按此维度隔离）
   const { identity: chatIdentity } = await resolveAndEnsureUser(req);
   const chatUserId = chatIdentity.userId;
@@ -2126,13 +2143,11 @@ app.post('/api/chat', async (req, res) => {
   const customModel = customModels.find((m) => m.model_id === selectedModel);
 
   if (customModel) {
-    // 自定义模型：直接调用 OpenAI 兼容 API
+    // 自定义模型：通过 @agent-harness/core (AgentHarness + createOpenAILLM + MCP + 内置工具) 执行
     console.log(
-      `[Chat] 使用自定义模型: ${customModel.name} (${customModel.model_id})`
+      `[Chat] 使用自定义模型 (AgentHarness): ${customModel.name} (${customModel.model_id})`
     );
     console.log(`[Chat] Base URL: ${customModel.base_url}`);
-
-    let fullResponse = '';
 
     // 发送 init 事件
     res.write(
@@ -2146,109 +2161,56 @@ app.post('/api/chat', async (req, res) => {
     );
 
     try {
-      // 获取历史消息构建对话上下文
       const historyMessages = await getMessagesBySession(
         session.id,
         chatUserId
       );
-      const chatMessages: Array<{ role: string; content: string }> = [];
+      const priorHistory = historyMessages
+        .filter((m) => m.id !== userMessageId)
+        .map((m) => ({ role: m.role, content: m.content }));
 
-      // 添加系统提示词
-      chatMessages.push({
-        role: 'system',
-        content: systemPrompt || defaultSystemPrompt
-      });
-
-      // 添加历史消息
-      for (const msg of historyMessages) {
-        chatMessages.push({ role: msg.role, content: msg.content });
-      }
-
-      // 调用 OpenAI 兼容 API（流式）
-      const apiUrl = `${customModel.base_url.replace(
-        /\/$/,
-        ''
-      )}/chat/completions`;
-      const apiResponse = await fetch(apiUrl, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${customModel.api_key}`
+      const result = await runCustomModelWithHarness({
+        apiKey: customModel.api_key,
+        modelId: customModel.model_id,
+        baseUrl: customModel.base_url,
+        systemPrompt: systemPrompt || defaultSystemPrompt,
+        userMessage: message,
+        workingDir: cwd || process.cwd(),
+        sessionId: session.id,
+        historyMessages: priorHistory,
+        onText: (delta) => {
+          res.write(`data: ${JSON.stringify({ type: 'text', content: delta })}\n\n`);
         },
-        body: JSON.stringify({
-          model: customModel.model_id,
-          messages: chatMessages,
-          stream: true
-        })
-      });
-
-      if (!apiResponse.ok) {
-        const errorText = await apiResponse.text();
-        console.error(`[Chat] API 错误: ${apiResponse.status} ${errorText}`);
-        res.write(
-          `data: ${JSON.stringify({
-            type: 'error',
-            message: `API 错误 (${apiResponse.status}): ${errorText.slice(
-              0,
-              200
-            )}`
-          })}\n\n`
-        );
-        res.end();
-        return;
-      }
-
-      // 处理 SSE 流式响应
-      const reader = apiResponse.body?.getReader();
-      if (!reader) {
-        res.write(
-          `data: ${JSON.stringify({
-            type: 'error',
-            message: '无法读取 API 响应流'
-          })}\n\n`
-        );
-        res.end();
-        return;
-      }
-
-      const decoder = new TextDecoder();
-      let buffer = '';
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-
-        buffer += decoder.decode(value, { stream: true });
-        const lines = buffer.split('\n');
-        buffer = lines.pop() || '';
-
-        for (const line of lines) {
-          const trimmed = line.trim();
-          if (!trimmed || !trimmed.startsWith('data: ')) continue;
-
-          const data = trimmed.slice(6);
-          if (data === '[DONE]') continue;
-
-          try {
-            const parsed = JSON.parse(data);
-            const delta = parsed.choices?.[0]?.delta;
-            if (delta?.content) {
-              fullResponse += delta.content;
-              res.write(
-                `data: ${JSON.stringify({
-                  type: 'text',
-                  content: delta.content
-                })}\n\n`
-              );
-            }
-          } catch {
-            // 忽略解析错误
-          }
+        onToolStart: (tool) => {
+          res.write(
+            `data: ${JSON.stringify({
+              type: 'tool',
+              id: tool.id,
+              name: tool.name,
+              input: tool.input,
+              status: 'running'
+            })}\n\n`
+          );
+        },
+        onToolResult: (toolRes) => {
+          res.write(
+            `data: ${JSON.stringify({
+              type: 'tool_result',
+              toolId: toolRes.toolId,
+              content: toolRes.content,
+              isError: toolRes.isError
+            })}\n\n`
+          );
         }
-      }
+      });
 
       // 发送完成事件
-      res.write(`data: ${JSON.stringify({ type: 'done' })}\n\n`);
+      res.write(
+        `data: ${JSON.stringify({
+          type: 'done',
+          ...(result.costUsd > 0 ? { cost: result.costUsd } : {})
+        })}\n\n`
+      );
 
       // 保存助手消息
       await createMessage({
@@ -2256,10 +2218,11 @@ app.post('/api/chat', async (req, res) => {
         session_id: session.id,
         user_id: chatUserId,
         role: 'assistant',
-        content: fullResponse,
+        content: result.fullResponse,
         model: selectedModel,
         created_at: new Date().toISOString(),
-        tool_calls: null
+        tool_calls:
+          result.toolCalls.length > 0 ? JSON.stringify(result.toolCalls) : null
       });
 
       // 更新会话标题
@@ -2271,7 +2234,7 @@ app.post('/api/chat', async (req, res) => {
         });
       }
 
-      console.log(`[Chat] 自定义模型请求完成 ✓`);
+      console.log(`[Chat] 自定义模型 (AgentHarness) 请求完成 ✓`);
       res.end();
     } catch (error: any) {
       console.error(`[Chat] 自定义模型错误:`, error);
@@ -2518,13 +2481,13 @@ app.post('/api/chat', async (req, res) => {
       }
     }
 
-    // 保存助手消息到数据库
+    // 保存助手消息到数据库（落库前执行 PII 脱敏）
     await createMessage({
       id: assistantMessageId,
       session_id: session.id,
       user_id: chatUserId,
       role: 'assistant',
-      content: fullResponse,
+      content: sanitizeAssistantOutput(fullResponse),
       model: selectedModel,
       created_at: new Date().toISOString(),
       tool_calls: toolCalls.length > 0 ? JSON.stringify(toolCalls) : null
@@ -2771,11 +2734,12 @@ async function generateReport(
       throw new Error('Agent 未返回报告内容（可能未登录或模型不可用）');
     }
 
+    const sanitizedReport = sanitizeAssistantOutput(fullResponse.trim());
     const freshness = await getDataFreshness();
     const header = `> 自动生成于 ${new Date().toLocaleString(
       'zh-CN'
     )} · 数据截至 ${freshness.dataAsOf ?? '未知'} · 指标校准于 ${freshness.calibratedAt ?? '未记录'}${timedOut ? '（超时截断，内容可能不完整）' : ''}\n\n`;
-    const content = header + fullResponse.trim() + '\n';
+    const content = header + sanitizedReport + '\n';
     mkdirSync(REPORTS_DIR, { recursive: true });
     const file = `${label}-${dayKey()}.md`;
     const filePath = path.join(REPORTS_DIR, file);
@@ -2790,7 +2754,7 @@ async function generateReport(
     const push = await pushReportToWebhook(
       webhookUrl,
       label,
-      fullResponse.trim()
+      sanitizedReport
     );
     return {
       file,
@@ -3693,6 +3657,15 @@ app.get('/api/sync/log', async (req, res) => {
   }
 });
 
+// 医美文案/话术合规筛查（基于 risk-lexicon.json）
+app.post('/api/compliance/screen', (req, res) => {
+  const text = String(req.body?.text || '');
+  if (!text.trim()) {
+    return res.status(400).json({ error: 'text 不能为空' });
+  }
+  res.json(screenMedicalAdCompliance(text));
+});
+
 
 // ============= 前端静态资源托管（单二进制部署） =============
 // 部署时将 Vite 构建产物 dist/ 与二进制放在同级目录，由本服务直接托管；
@@ -3721,10 +3694,18 @@ if (!process.env.VERCEL) {
 ╚════════════════════════════════════════════╝
     `);
   });
+  // 初始化 @agent-harness/core 护栏与日志脱敏器
+  initHarnessCore();
   // 阶段 2：定时报告调度器（仅本地常驻进程启用；Vercel Serverless 不启动）
   startReportScheduler();
   // 阶段 3：启动维护（api_key 加密迁移 + 当日数据库备份，幂等）
   void runStartupMaintenance();
+
+  const handleExit = () => {
+    void shutdownHarnessCore().finally(() => process.exit(0));
+  };
+  process.once('SIGINT', handleExit);
+  process.once('SIGTERM', handleExit);
 }
 
 export default app;
