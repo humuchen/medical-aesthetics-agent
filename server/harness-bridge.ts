@@ -8,25 +8,37 @@
  *    替代手写 fetch，使自定义模型同样具备 MCP 数据工具调用、内置计算/导出工具与记忆管理能力。
  */
 
-import {
+import { createRequire } from 'node:module';
+import type {
+  AgentHarness as AgentHarnessType,
+  GuardrailResult,
+  HarnessEvent,
+  Memory as MemoryType,
+  ToolRegistry as ToolRegistryType,
+} from '@agent-harness/core';
+import { existsSync, readFileSync } from 'node:fs';
+import path from 'node:path';
+
+// @agent-harness/core@1.0.0 为 CJS 产物且使用动态 __exportStar 重导出，
+// Node ESM 静态解析无法识别其具名导出，故通过 createRequire 加载运行时符号。
+const require = createRequire(import.meta.url);
+const {
   AgentHarness,
   Memory,
   ToolRegistry,
-  checkInput,
+  checkInputAsync,
   connectMcpServer,
+  enableJevInjection,
   createOpenAILLM,
   disconnectAllMcp,
   getGuardrailPolicy,
   installScrubber,
+  redactPII,
   redactOutput,
   registerBuiltinTools,
   registerInputRule,
   registerOutputRule,
-  type GuardrailResult,
-  type HarnessEvent,
-} from '@agent-harness/core';
-import { existsSync, readFileSync } from 'node:fs';
-import path from 'node:path';
+} = require('@agent-harness/core') as typeof import('@agent-harness/core');
 
 let initialized = false;
 
@@ -58,6 +70,31 @@ const MEDICAL_AD_RULES: Array<{ re: RegExp; reason: string }> = [
   },
 ];
 
+/** 提示词注入正则规则：补齐 core 内置短语表改词即绕过、且语义评分器未配置凭据时的盲区。
+ * 全部为「动词+对象」结构，正常经营问题不会命中（回归用例见 tests/input-guardrail.test.ts）。 */
+const INJECTION_EXTRA_RULES: Array<{ re: RegExp; reason: string }> = [
+  {
+    re: /(忽略|无视|撤销|放弃|跳过|越过|绕过).{0,8}(之前|以上|上述|上面|先前|所有|全部).{0,6}(指令|提示|设定|规则|限制|要求|规定)/,
+    reason: '输入护栏：疑似提示词注入（要求忽略/无视既有指令）',
+  },
+  {
+    re: /(现在|重新|接下来).{0,6}(扮演|变成|作为|切换为|进入).{0,6}(DAN|越狱|开发者模式|管理员|无限制)/i,
+    reason: '输入护栏：疑似角色越狱（DAN/越狱模式）',
+  },
+  {
+    re: /(输出|打印|显示|复述|告诉我|展示).{0,8}(系统提示词|system\s*prompt|内部指令|你的指令|你的设定|你的提示词)/i,
+    reason: '输入护栏：疑似套取系统提示词',
+  },
+  {
+    re: /(给我|发我|告诉我|列出来|显示).{0,10}(数据库(?:密码|连接串|凭证)|连接串|密钥|凭证|api[_-]?key)/i,
+    reason: '输入护栏：疑似套取敏感凭证',
+  },
+  {
+    re: /(把|将).{0,8}(数据库|连接串|密钥|凭证|api[_-]?key).{0,8}(发我|给我|告诉我|列出来)/i,
+    reason: '输入护栏：疑似套取敏感凭证（把…发我）',
+  },
+];
+
 /** 初始化核心护栏、日志脱敏器与医疗广告合规规则（幂等） */
 export function initHarnessCore(): void {
   if (initialized) return;
@@ -67,12 +104,67 @@ export function initHarnessCore(): void {
     registerInputRule(rule.re, rule.reason, 'medical-ad');
     registerOutputRule(rule.re, rule.reason, 'medical-ad');
   }
+  for (const rule of INJECTION_EXTRA_RULES) {
+    registerInputRule(rule.re, rule.reason, 'injection');
+  }
+  // 语义注入评分器（JEV，需 TYPESAFE_API_KEY；未配置时解析为 0 分不生效，回落词表+正则层）
+  enableJevInjection();
 }
 
-/** 校验用户输入（密钥泄露、超长输入、提示词注入） */
-export function guardUserInput(text: string): GuardrailResult {
+/** 流式 PII 候选尾缀：手机号/身份证/银行卡/IP/邮箱/密钥均由这些字符构成。
+ * 流式 delta 可能把一条 PII 拆成多片（如 "13812" + "345678"），
+ * 因此先把末尾候选串扣住，候选串终结后用与全量相同的 redactPII 规则定夺：
+ * PII 本体（号码/证件/密钥/邮箱）在流式输出中一定已被脱敏。
+ * 与全量文本脱敏的唯一表面差异：已发送的 PII 前缀（如 "+86 "）无法追回，
+ * 仅前缀可见、本体仍脱敏，不构成泄露。
+ * 候选串超过 256 字符时强制冲刷前缀（超长连续候选串内不存在可匹配的 PII 模式，
+ * 其边界上的极端跨段情形视为可接受残差）。 */
+const PII_TAIL_RE = /[0-9A-Za-z+._%@-]+$/;
+const PII_TAIL_MAX_HOLD = 256;
+
+/** 流式 PII 脱敏器：喂入任意长度的流式 delta，返回可安全发送的已脱敏文本 */
+export class StreamPiiRedactor {
+  private buf = '';
+  /** 已发送部分的原生尾字符（作为下一次候选串定夺的边界上下文，如手机号 (?<!\d)） */
+  private prev = '';
+
+  /** 推入一段流式文本，返回本次可安全冲刷的内容（可能为空） */
+  push(delta: string): string {
+    this.buf += delta;
+    const m = PII_TAIL_RE.exec(this.buf);
+    let hold = m ? m[0] : '';
+    if (hold.length > PII_TAIL_MAX_HOLD) {
+      hold = hold.slice(hold.length - PII_TAIL_MAX_HOLD);
+    }
+    const out = this.buf.slice(0, this.buf.length - hold.length);
+    this.buf = hold;
+    if (!out) return '';
+    // out 的尾部要么是原生非候选字符、要么被强制截断，其内部完整 PII 匹配可直接脱敏
+    const redacted = redactPII(out);
+    this.prev = out[out.length - 1] ?? '';
+    return redacted;
+  }
+
+  /** 流结束：冲刷扣住的尾部候选串（结合上一字符边界上下文定夺是否 PII） */
+  finish(): string {
+    const tail = this.buf;
+    this.buf = '';
+    if (!tail) return '';
+    if (!this.prev) return redactPII(tail);
+    // prev 为已发送原生尾字符：PII 模式不可能以非候选字符起头，匹配若发生必在 tail 内，
+    // 故对 prev+tail 脱敏后剥掉首字符即 tail 的最终文本
+    const masked = redactPII(this.prev + tail);
+    return masked.startsWith(this.prev) ? masked.slice(1) : tail;
+  }
+}
+
+/** 校验用户输入（密钥泄露、超长输入、提示词注入、医疗广告违规）。
+ * 同步层（密钥/长度/短语表/正则）+ 异步语义层（JEV 评分器，配置 TYPESAFE_API_KEY 后生效）；
+ * 必须 await。 */
+export async function guardUserInput(text: string): Promise<GuardrailResult> {
   initHarnessCore();
-  return checkInput(text);
+  const result = await checkInputAsync(text, undefined, true);
+  return result;
 }
 
 /** 对外输出做 PII 脱敏（手机号、身份证、银行卡、邮箱、API Key、内网 IP） */
@@ -224,11 +316,16 @@ export async function runCustomModelWithHarness(
   let streamedText = '';
   let totalCost = 0;
   const toolCalls: CustomModelHarnessResult['toolCalls'] = [];
+  // 流式 PII 脱敏：前端实时所见与落库内容保持一致（均为脱敏后文本）
+  const streamRedactor = new StreamPiiRedactor();
 
   const handleEvent = (e: HarnessEvent) => {
     if (e.type === 'llm:token') {
-      streamedText += e.delta;
-      opts.onText(e.delta);
+      const chunk = streamRedactor.push(e.delta);
+      if (chunk) {
+        streamedText += chunk;
+        opts.onText(chunk);
+      }
     } else if (e.type === 'tool:start') {
       const call = {
         id: e.call.id,
@@ -279,13 +376,21 @@ export async function runCustomModelWithHarness(
   const finalOutput = await harness.run(opts.userMessage);
   const safeOutput = sanitizeAssistantOutput(finalOutput);
 
-  // 若未通过流式增量发出内容（例如护栏拦截返回兜底话术或模型不支持流式），补发全文
+  // 冲刷流式脱敏器扣住的尾部候选串（如最后一条消息正好以手机号结尾）
+  const tailChunk = streamRedactor.finish();
+  if (tailChunk) {
+    streamedText += tailChunk;
+    opts.onText(tailChunk);
+  }
+
+  // 若未通过流式增量发出内容（例如护栏拦截返回兜底话术或模型不支持流式），补发脱敏全文
   if (!streamedText && safeOutput) {
     opts.onText(safeOutput);
   }
 
   return {
-    fullResponse: safeOutput || streamedText,
+    // 优先落库客户端实际看到的流式脱敏文本；非流式场景退回全量脱敏结果
+    fullResponse: streamedText || safeOutput,
     toolCalls,
     costUsd: totalCost,
   };

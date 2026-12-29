@@ -29,6 +29,7 @@ import {
   sanitizeAssistantOutput,
   screenMedicalAdCompliance,
   shutdownHarnessCore,
+  StreamPiiRedactor,
 } from './harness-bridge.js';
 
 /** 降级本地账户 ID（未接入任何登录体系时的统一归属账户） */
@@ -2049,8 +2050,8 @@ app.post('/api/chat', async (req, res) => {
     return res.status(400).json({ error: '消息不能为空' });
   }
 
-  // @agent-harness/core 输入护栏：拦截密钥泄露、超长输入与提示词注入
-  const inputCheck = guardUserInput(String(message));
+  // @agent-harness/core 输入护栏：拦截密钥泄露、超长输入与提示词注入（短语表+正则+JEV 语义层）
+  const inputCheck = await guardUserInput(String(message));
   if (!inputCheck.ok) {
     console.warn(`[Guardrail] 输入拦截: ${inputCheck.reason}`);
     return res.status(400).json({
@@ -2335,6 +2336,8 @@ app.post('/api/chat', async (req, res) => {
     });
 
     let fullResponse = '';
+    // 流式 PII 脱敏：SSE text 事件发送脱敏后文本，与落库内容保持一致
+    const streamRedactor = new StreamPiiRedactor();
     let toolCalls: Array<{
       id: string;
       name: string;
@@ -2380,17 +2383,25 @@ app.post('/api/chat', async (req, res) => {
 
         if (typeof content === 'string') {
           fullResponse += content;
-          res.write(`data: ${JSON.stringify({ type: 'text', content })}\n\n`);
+          const safeText = streamRedactor.push(content);
+          if (safeText) {
+            res.write(
+              `data: ${JSON.stringify({ type: 'text', content: safeText })}\n\n`
+            );
+          }
         } else if (Array.isArray(content)) {
           for (const block of content) {
             if (block.type === 'text') {
               fullResponse += block.text;
-              res.write(
-                `data: ${JSON.stringify({
-                  type: 'text',
-                  content: block.text
-                })}\n\n`
-              );
+              const safeBlock = streamRedactor.push(block.text);
+              if (safeBlock) {
+                res.write(
+                  `data: ${JSON.stringify({
+                    type: 'text',
+                    content: safeBlock
+                  })}\n\n`
+                );
+              }
             } else if (block.type === 'tool_use') {
               currentToolId = block.id || uuidv4();
               const toolInput = (block as any).input || {};
@@ -2471,6 +2482,13 @@ app.post('/api/chat', async (req, res) => {
             );
           }
         });
+        // done 之前冲刷流式脱敏器扣住的尾部候选字符，保证前端所见 = 落库内容
+        const tailText = streamRedactor.finish();
+        if (tailText) {
+          res.write(
+            `data: ${JSON.stringify({ type: 'text', content: tailText })}\n\n`
+          );
+        }
         res.write(
           `data: ${JSON.stringify({
             type: 'done',
